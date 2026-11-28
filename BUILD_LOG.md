@@ -471,3 +471,19 @@ ACTIONLINT: no issues
 ```
 
 **Still unverified:** the workflow running on GitHub itself and the push to GHCR (that needs the repo on GitHub).
+
+---
+
+## Step 12 — First real run on GitHub Actions (2026-11-28)
+
+Pushing failed at first: `refusing to allow an OAuth App to create or update workflow .github/workflows/ci.yml without workflow scope`.
+Fix: `gh auth refresh -h github.com -s workflow` (one-time browser approval), then `git push -u origin main`.
+
+Run 46133726142 on `main` (real output of `gh run view`):
+```
+success
+test: success
+e2e: success     (full compose stack + smoke test on GitHub's ubuntu runner, 1m12s)
+image: success   (Build (and push on main) to GHCR, 1m5s)
+```
+The "Still unverified" item from Step 11 is now verified.
