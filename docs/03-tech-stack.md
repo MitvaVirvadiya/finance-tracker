@@ -12,8 +12,8 @@ Owner profile: full-stack dev with React/Next.js, Node/Express, TypeScript. Goal
 | Data access | **Plain SQL + small typed repository layer + own migration runner** (the pattern proven in the web prototype). Drizzle is optional, after S-01 | D-04 |
 | State | Repositories are the source of truth; **Zustand** for UI state; re-query on `addDatabaseChangeListener` events | D-05 |
 | Money | **Integer minor units** (paise/cents) in `INTEGER` columns; one app currency in v1 | D-06 |
-| Backup crypto | **AES-256-GCM**, key from the user's **backup password** via **PBKDF2-HMAC-SHA256**, using `react-native-quick-crypto` (native) | D-07 |
-| Device key storage | **expo-secure-store** (iOS Keychain / Android Keystore) holds the random SQLCipher key | D-08 |
+| Backup crypto | **AES-256-GCM**, key from the user's **backup password** via **Argon2id/scrypt if S-04 finds a fast native one, else PBKDF2-HMAC-SHA256 ≥ 600k**, using `react-native-quick-crypto` (native) | D-07 |
+| Device key storage | **expo-secure-store** (iOS Keychain / Android Keystore), class **AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY**, holds the random SQLCipher keys and the cached derived backup key | D-08 |
 | Google sign-in | `@react-native-google-signin/google-signin` (Original free or Universal $79/yr: decided by spike S-03) | D-09 |
 | Drive API | Plain `fetch` to Drive REST v3, scope **`drive.appdata` only** (non-sensitive) | D-10 |
 | Background | **expo-background-task** (best effort) + "due check" on app open/resume | D-11 |
@@ -50,10 +50,11 @@ which re-run when expo-sqlite reports a change. Zustand only holds UI state (sel
 
 **D-07 Encrypt backups before upload.** "Full privacy" means Google mustn't be able to read the backup either. Bonus: Google Play's Data safety rules exempt
 end-to-end-encrypted data that only the user can read (02-research §G). PBKDF2-SHA256 is in WebCrypto and quick-crypto; iteration count is set by spike S-04
-(target ≥ 600,000 per OWASP's PBKDF2-SHA256 guidance, lowered only if S-04 proves it's unusably slow on low-end devices, and recorded in the file header).
+Memory-hard Argon2id/scrypt is preferred if S-04 finds a fast native implementation; otherwise PBKDF2 at ≥ 600,000 iterations (the figure commonly cited from OWASP's password-storage guidance; SECONDARY, re-check). Parameters are recorded in the file header, so they can be raised later.
 
-**D-08 Secure store.** The SQLCipher key is 32 random bytes generated on first launch and stored with the strictest accessibility option
-(this-device-only), so it never leaves the device inside an OS backup. 06-security-privacy.md covers the "restored phone, key missing" case.
+**D-08 Secure store.** The SQLCipher key is 32 random bytes generated on first launch, stored as *after first unlock, this device only*.
+Not the strictest "when unlocked" class: iOS background backups run while the phone is locked and couldn't read it (review F-05). It never leaves the device inside an OS backup.
+06-security-privacy.md covers "key not readable now" vs "key missing", and the no-backup data-loss risk.
 
 **D-09 Google sign-in module.** The free Original module uses Google's deprecated legacy Android SDK ("remains functional"). That's a risk for a multi-year app.
 Universal is maintained on Credential Manager. Decision rule in S-03: if Original works on SDK 58 for `drive.appdata` on both OSes, ship v1 on it and budget

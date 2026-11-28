@@ -27,3 +27,62 @@ and how each one shapes the mobile plan:
 ## 2026-11-28 · Plan v1 written
 
 Initial plan written from the owner's brief + research (02). Unverified facts converted to spikes S-01…S-08 (10).
+
+---
+
+## 2026-11-28 · Review round 1: adversarial review by a fresh agent
+
+**Setup:** a fresh agent with no context read all 13 docs and was told to *break* the plan (money maths, data loss, crypto, facts, missing requirements, timeline, tests, store blockers).
+It checked two facts on the web (Android 12 D2D behaviour; Drive appDataFolder deletion wording) and relied on its own knowledge for others (marked below).
+**Result: 41 findings: 5 Critical, 16 High, 16 Medium, 4 Low. All accepted; none rejected.**
+
+| ID | Sev | Problem (short) | Disposition | Where fixed |
+|---|---|---|---|---|
+| F-01 | Crit | Upload → delete old → rename: a crash between steps left only a temp file, which cleanup would delete = **no backup** | Fixed: generations + `state=uploading/committed` in `appProperties`; never delete before commit; keep *previous*; never auto-delete the only copy | 05 §4 |
+| F-02 | Crit | Ownership check only before the first backup → two phones flip-flop overwriting each other; older app overwrites newer-schema backup | Fixed: `install_id` + `schema_version` checked before **every** upload | 05 §4 |
+| F-03 | Crit | Transient Keychain/Keystore read failure treated as "key missing" → DB deleted | Fixed: two distinct paths; DB never auto-deleted; typed `DELETE` confirmation | 06 |
+| F-04 | Crit | iCloud/D2D phone upgrade without a Drive backup = total data loss | Fixed in design: "Protect your data" step, banners, reminders; Q-12; R-56; K-12 | 06, 01, 11, 10 |
+| F-05 | Crit | Strictest Keychain class unreadable while locked → every iOS background backup fails | Fixed: `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY` + matching file protection; tested locked in S-05/S-08 | 03 D-08, 06, 10 |
+| F-06 | High | `allowBackup=false` doesn't stop D2D on some Android 12+ OEMs | Fixed: `dataExtractionRules` (cloud + device-transfer excluded); real D2D test | 06, 10 |
+| F-07 | High | Restore swap ignored WAL, open connections, crash mid-swap | Fixed: persisted restore state machine, checkpoint, global mutex | 05 §0, §7 |
+| F-08 | High | Settings/backup_log restored from backup → wrong "last backup", silent non-running schedule | Fixed: device-local `device.db`; immediate health badge; re-confirm backup after restore | 05 §5–6, 04 |
+| F-09 | High | Switching Google account could silently overwrite another person's backup | Fixed: acknowledgements per (install, account), reset on account change | 05 §4 |
+| F-10 | High | Single file spreads a mass delete / logic bug into the only backup | Fixed: *previous* generation kept; integrity + shrink gate for unattended backups | 05 §3–4 |
+| F-11 | High | Loans: prepayments, fees, floating rates, late payments, day 31 | Fixed: per-payment splits + type, `loan_rates`, statement adjustments, schedule matching, day 1–31 clamped | 04, 01 R-23 |
+| F-12 | High | No refunds → refunds inflate income | Fixed: `refund` kind nets against expenses | 04, 01 R-09 |
+| F-13 | High | Investment cost basis negative / stale gains / FD maturity shown as a huge "return" | Fixed: `gain_part`, clamped cost basis, stale valuations, withdrawals vs gains | 04 §4, Q-15 |
+| F-14 | High | `foreign_keys` never enabled; FK-off rebuilds impossible in a transaction; pre-migration copy missing | Fixed: PRAGMAs per connection, runner procedure, `finance.db.pre-migrate` | 04 §3, §6 |
+| F-15 | High | Imported SQLite payload trusted (triggers/views could execute) | Fixed: read-only + `trusted_schema=OFF`, schema whitelist, rows copied into a fresh DB | 05 §7, 06 |
+| F-16 | High | Plaintext snapshot files on flash; wipe pattern missed `-journal`/`-wal` | Fixed: memory-only snapshot preferred; hardened temp dir as fallback | 05 §3, S-01 |
+| F-17 | High | Raw password cached; never re-typed; Keychain survives reinstall | Fixed: cache derived key + salt; check-ins 7/90 days; wipe secure store on first launch | 05 §2 |
+| F-18 | High | Closed track needs listing/policy/declarations, but those were in week 9; SHA-1 circularity | Fixed: store prerequisites week 3; closed-track review buffer; S-03 re-run after first Play upload | 09, 07, 10 |
+| F-19 | High | OAuth in Testing during the closed test → 7-day token expiry breaks testers | Fixed: OAuth → production in week 5 | 09 |
+| F-20 | High | Backup (riskiest) scheduled last | Fixed: backup core week 5, Drive week 6, polish later | 09 |
+| F-21 | High | Org fallback may need incorporation (reviewer's knowledge, UNVERIFIED); 3.2.1(viii) unmitigated | Fixed: early real App Store review in week 6; Q-14 | 07, 09, 11 |
+| F-22 | Med | EU DSA trader status missing (reviewer's knowledge) | Added as SECONDARY + Q-13 | 07, 11 |
+| F-23 | Med | Play personal-account identity + device verification missing (reviewer's knowledge) | Added to week 0 as SECONDARY | 07, 09 |
+| F-24 | Med | T-EXPORT in week 9 vs "before first TestFlight" | Fixed: week 3 + Info.plist key in app config | 07, 09 |
+| F-25 | Med | Week-1 spikes depend on an active Apple account etc.; no buffer | Fixed: week 0 hard prerequisites; 2-week spikes + re-plan buffer | 09, 10 |
+| F-26 | Med | EAS free tier runs out | Fixed: Starter from week 1 (or local Android builds) | 09 |
+| F-27 | Med | Opening-date edge cases | Fixed: rules + `target_balance` adjustments | 04 §4 |
+| F-28 | Med | Kind changes leave invalid fields; category/archive/delete rules undefined | Fixed: field matrix + delete/archive table | 04 §3 |
+| F-29 | Med | Loans paid directly to a third party | Fixed: `disbursed_to = third_party` | 04 §4 |
+| F-30 | Med | AAD incomplete, endianness, header cap, size leak, one-shot GCM memory | Fixed in v1 (AAD = bytes 0..header end, LE, ≤ 4 KB, no size field, self-check); chunked AEAD deferred to format v2 | 05 §1 |
+| F-31 | Med | PBKDF2 + 8-char minimum weak; scrypt dismissed unchecked | Fixed: S-04 evaluates Argon2id/scrypt; zxcvbn ≥ 3 or generated passphrase | 05 §2, 03, 10 |
+| F-32 | Med | S-05 tested only a tiny upload | Fixed: full pipeline, phone locked, both OSes | 10 |
+| F-33 | Med | Snippet-only facts tagged VERIFIED; "-ish" tags; wrong Drive deletion wording | Fixed: re-tagged SECONDARY; tag definitions clarified; wording corrected; delete-backup button (R-49) | 02, 07, README, 05 |
+| F-34 | Med | README claimed review rounds that weren't logged | Fixed: this entry; README status | README |
+| F-35 | Med | Missing tests (cross-impl crypto, fault injection, upgrades, invariants, dates, a11y) | Fixed: new test table | 08 |
+| F-36 | Med | Owner's "server"/"Docker" overridden without sign-off | Fixed: Q-11 | 11 |
+| F-37 | Low | Currency exponent / changing currency | Fixed: exponent stored; currency locked once records exist | 04 §3 |
+| F-38 | Low | Screenshot blocking also blocks the user's screenshots | Fixed: user toggle + dev bypass | 06 |
+| F-39 | Low | No DB reload after restore | Fixed: re-keyed DB provider | 04 §1, 05 §7 |
+| F-40 | Low | Inconsistent package ID placeholders | Fixed: single `<app-id>`, decided in week 0 | 07, 11 |
+| F-41 | Low | Notification permission, exact alarms, iOS 64-notification limit | Fixed: one repeating trigger per loan; S-08 checks | 04 §4, 10 |
+
+**Kept unchanged** (reviewer: "good, do not change"): integer minor units, local date strings, UUIDv7; `drive.appdata` only; encrypt before upload; KDF params in the header;
+`cipher_version` assertion; same `.ftbk` for Drive and export; refuse newer schema; golden fixtures; due-check on open/resume; honest "last backup"; spikes before building;
+no OTA; Play closed test and SHA-1 traps on the critical path; separate dashboard groups.
+
+**Timeline impact:** launch target still end of week 10, now with an explicit **week 0** of prerequisites (≈ 11 calendar weeks) and a range of 10–14 weeks.
+The "must create a company for Apple" path is outside the range.

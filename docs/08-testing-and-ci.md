@@ -19,6 +19,22 @@ This is what protects real users' backups across years.
 **Cross-engine caveat:** `node:sqlite` (Node's SQLite build) ≠ SQLCipher on device. SQL behaviour is the same SQLite engine family, but version differences can exist,
 so the device-only checklist re-runs a smoke query set on the phone (a hidden "self-test" screen in dev builds).
 
+## Tests added after review round 1 (F-35)
+
+| Test | What it proves |
+|---|---|
+| **Cross-implementation `.ftbk`** | Files produced on a real Android and a real iPhone (quick-crypto) decrypt in Node CI, and Node-made files restore on both phones. Device-made golden files are committed (synthetic data) |
+| **Fault injection (backup)** | A fake Drive server (local HTTP mock in Jest) returning 429/5xx, partial uploads, a missing `md5Checksum`, duplicate files; the upload is killed at every step of 05 §4 → *latest* is always intact |
+| **Fault injection (restore)** | Kill/throw at every phase of the 05 §7 state machine → the next start finishes or rolls back, with exactly one valid DB |
+| **Ownership** | Two simulated installs + account switch → no silent overwrite (05 §4 step 2); newer-schema backups are never overwritten |
+| **Malicious payloads** | Payloads with extra triggers/views/tables, wrong `_migrations`, mismatched header → rejected |
+| **Real store upgrade** | Install store build vN with data → update to vN+1 → the SQLCipher DB migrates in place (not only via restore), the pre-migration copy exists |
+| **Encrypted at rest** | Maestro on an emulator with a **production-profile** build: first 16 bytes of `finance.db` ≠ `SQLite format 3\0` |
+| **Money invariants** (property-based, fast-check) | Σ balances = Σ openings + Σ net flows; transfers net to zero; refunds never raise Income; investment cost basis ≥ 0 |
+| **Dates** | Timezone changes, DST transitions, week-start boundaries, month ends (EMI day 31 in February) |
+| **Release-only behaviour** | R8/Hermes production build runs the self-test screen; no `console.*` output |
+| **Accessibility** | RNTL checks `accessibilityLabel`/roles on core controls; manual TalkBack/VoiceOver pass in week 9; dynamic type at 200% |
+
 ## Performance checks (N-01…N-03)
 
 A dev-only "seed 10,000 records" button; measure cold start, dashboard query and backup time on the slowest test phone. Record the numbers in 12-review-log.md.

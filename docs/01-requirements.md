@@ -22,6 +22,7 @@ separately. The only time the app touches the network is when the user chooses t
 | R-04 | Amounts are exact (no floating-point drift); one currency for the whole app in v1 (see Q-01) | Must |
 | R-05 | Edit and delete any record; deleting asks for confirmation | Must |
 | R-06 | Optional **note** on every record; search by note/description | Must |
+| R-09 | **Refunds / cashback / reversals** reduce expenses (and their category) instead of counting as income | Must |
 | R-07 | Recurring entries (salary, SIP, rent) as reminders or auto-created entries | Later |
 | R-08 | Attachments (receipt photos) | Later |
 
@@ -43,7 +44,7 @@ separately. The only time the app touches the network is when the user chooses t
 | R-20 | Record **investments** (SIP, FD, stocks, mutual funds, gold, PPF, …): money going into an investment is an *outflow* counted with spending totals but **shown separately** from expenses | Must |
 | R-21 | An investment screen lists holdings: amount invested, optional current value (entered manually), gain/loss | Must |
 | R-22 | Record a **loan taken**: the amount received is an *inflow* counted with income totals but **shown separately** | Must |
-| R-23 | Loan details: lender, principal, interest rate, tenure, EMI amount, EMI day, start date | Must |
+| R-23 | Loan details: lender, principal, interest rate (**with rate changes for floating loans**), tenure, EMI amount, EMI day, start date; loans **disbursed directly to a third party** (dealer/builder) | Must |
 | R-24 | **EMI tracking**: each EMI payment is recorded against its loan; show paid / remaining EMIs, outstanding amount, next due date | Must |
 | R-25 | EMI due reminders as **local** notifications (no server) | Must |
 | R-26 | Investment redemption / maturity (money coming back) | Must (semantics in Q-03) |
@@ -77,6 +78,7 @@ separately. The only time the app touches the network is when the user chooses t
 | R-45 | **Export** the backup file to the phone/Files/share sheet; **import** a backup file | Must |
 | R-46 | Show last backup time, size and status; show failures clearly | Must |
 | R-47 | Option to back up over Wi-Fi only, or Wi-Fi + mobile data | Must |
+| R-49 | **"Delete my backup from Google Drive"** button | Must |
 | R-48 | Export records to CSV for spreadsheets | Later |
 
 ### Privacy and security (owner: "full privacy, these are finance data")
@@ -88,6 +90,7 @@ separately. The only time the app touches the network is when the user chooses t
 | R-52 | Backups are **encrypted before leaving the phone**, so Google (and anyone holding the file) can't read them | Must (D-07, Q-02) |
 | R-53 | App lock with biometrics / device passcode | Must |
 | R-54 | Hide app content in the app switcher / recent-apps screenshot | Must |
+| R-56 | **"Protect your data"** onboarding step and no-backup warnings, because keys never leave the phone and a phone change without a backup loses everything (06, Q-12) | Must |
 | R-55 | No financial data in logs or notifications text beyond what the user enables | Must |
 
 ### Platform and distribution

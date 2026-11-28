@@ -23,9 +23,9 @@ No app code exists yet. This branch holds the requirements, research, decisions,
 
 ## Conventions (agents: follow these)
 
-- **Verification tags** on every external fact:
+- **Verification tags** on every external fact (only these three):
   - `VERIFIED`: read on an official page (URL + date given).
-  - `SECONDARY`: from a third-party article or forum; plausible but not authoritative.
+  - `SECONDARY`: from a third-party article or forum, **or** an official page seen only as a search snippet / tool summary; plausible but not authoritative.
   - `UNVERIFIED`: not confirmed. Must become a spike (S-xx) or a task before anything depends on it.
 - Never turn an `UNVERIFIED` fact into a decision without first resolving its spike.
 - IDs are stable: requirements `R-xx`, decisions `D-xx`, spikes `S-xx`, risks `K-xx`, open questions `Q-xx`.
@@ -40,6 +40,6 @@ No app code exists yet. This branch holds the requirements, research, decisions,
 |---|---|
 | Requirements | Drafted from the owner's brief (some open questions in 11) |
 | Research | Done; unverified items converted to spikes |
-| Review round 1 (adversarial, fresh agent) | See 12-review-log.md |
-| Review round 2 (fresh agent, full read) | See 12-review-log.md |
+| Review round 1 (adversarial, fresh agent) | Done: 41 findings, all dispositioned in 12-review-log.md |
+| Review round 2 (fresh agent, full read) | See 12-review-log.md (pending until logged there) |
 | Code | **Not started**. Coding begins on a Mac with simulators/devices (owner's plan) |

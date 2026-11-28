@@ -1,5 +1,7 @@
 # 04: Architecture
 
+Revised after review round 1 (F-11…F-14, F-27…F-29, F-37, F-39).
+
 ## 1. Big picture
 
 ```mermaid
@@ -7,183 +9,162 @@ flowchart TB
   subgraph Phone["Phone (everything lives here)"]
     UI["UI: Expo Router screens<br/>Dashboard · Week · Day · Accounts · Investments · Loans · Settings"]
     Hooks["Hooks: useMonthSummary, useAccounts, …"]
-    Domain["Domain (pure TS)<br/>money, balances, summaries, EMI schedule, backup format"]
-    Repo["Repositories (SQL)<br/>accounts, categories, transactions, loans, investments, settings"]
-    DB[("SQLCipher DB<br/>finance.db (AES-256)")]
-    KS[["Keychain / Keystore<br/>DB key"]]
-    BK["Backup service<br/>snapshot → encrypt → upload"]
-    Lock["App lock<br/>biometrics"]
+    Domain["Domain (pure TS)<br/>money, balances, summaries, loan schedule, backup format"]
+    Repo["Repositories (SQL)"]
+    DB[("finance.db<br/>SQLCipher: user data")]
+    DDB[("device.db<br/>SQLCipher: device-local settings, backup_log")]
+    KS[["Keychain / Keystore<br/>keys (AfterFirstUnlock, ThisDeviceOnly)"]]
+    BK["Backup service<br/>snapshot (memory) → encrypt → upload"]
     UI --> Hooks --> Repo --> DB
+    Repo --> DDB
     Hooks --> Domain
-    Repo --> Domain
     DB -. key .- KS
+    DDB -. key .- KS
     BK --> Repo
   end
-  BK -- "HTTPS, only when user enabled backup<br/>scope drive.appdata" --> GD[("User's Google Drive<br/>hidden appDataFolder<br/>finance-backup.ftbk (encrypted)")]
-  BK -- "Export / Import" --> Files[["Files app / share sheet"]]
+  BK -- "HTTPS, only after the user connects Drive<br/>scope drive.appdata" --> GD[("User's Google Drive<br/>hidden appDataFolder<br/>latest + previous .ftbk (encrypted)")]
+  BK -- "Export / Import" --> Files[["Files / share sheet"]]
 ```
 
-There's no server, and no network calls except `www.googleapis.com` (Drive) and Google sign-in, both only after the user opts in.
+No server. The only network endpoints are Google sign-in and `www.googleapis.com` (Drive), and only after the user opts in.
+After a restore, the single DB provider (React context) is re-keyed, so every hook reconnects. No OTA/reload dependency (F-39).
 
 ## 2. Folder structure (planned)
 
 ```
-app/                       # Expo Router routes
-  (tabs)/index.tsx         # Dashboard (month)
-  (tabs)/week.tsx  (tabs)/day.tsx  (tabs)/accounts.tsx  (tabs)/more.tsx
-  transaction/[id].tsx     # add/edit sheet
-  loans/  investments/  settings/  backup/  onboarding/
+app/                       # Expo Router routes: (tabs)/index (month), week, day, accounts, more; transaction/[id]; loans/; investments/; settings/; backup/; onboarding/
 src/
-  db/        client.ts (open + key + cipher check), migrate.ts, migrations/NNN_*.sql
+  db/        client.ts (open, key, cipher check, PRAGMAs), migrate.ts, migrations/NNN_*.sql, device/ (device.db)
   repos/     *.ts           # SQL only; take a Db interface
-  domain/    money.ts balances.ts summary.ts emi.ts backupFormat.ts dates.ts
-  services/  backup/ (snapshot, crypto, drive, scheduler), lock.ts, notifications.ts
-  ui/        components, theme (light/dark), charts
-  state/     zustand stores (UI only)
-tests/       unit (domain), repo (node:sqlite), component (RNTL)
-e2e/         maestro flows (*.yaml)
+  domain/    money.ts balances.ts summary.ts loanSchedule.ts investments.ts backupFormat.ts dates.ts kinds.ts (field matrix)
+  services/  backup/ (snapshot, crypto, drive, scheduler, restoreStateMachine), lock.ts, notifications.ts, mutex.ts
+  ui/        components, theme, charts
+  state/     zustand (UI only)
+tests/  e2e/
 ```
 
-## 3. Data model (v1 schema, migration 001)
+## 3. Data model (v1 schema)
 
-All IDs are **UUIDv7 text** (sortable, merge-safe for a future multi-device feature). Money = `INTEGER` minor units, always **positive**;
-the direction comes from `kind`. Dates the user picks are **local calendar dates** stored as `'YYYY-MM-DD'` text (a prototype lesson: never
-store a calendar date as a timestamp, or it shifts across timezones). Audit timestamps are UTC epoch ms.
+IDs: **UUIDv7 text**. Money: `INTEGER` **minor units**, always **> 0**; direction comes from `kind`. Currency + **minor-unit exponent** (₹ = 2, ¥ = 0, KWD = 3) are stored in settings and **locked once any record exists** (F-37).
+User-picked dates: local `'YYYY-MM-DD'` text. Audit timestamps: UTC epoch ms.
 
-```mermaid
-erDiagram
-  accounts ||--o{ transactions : "account_id"
-  accounts ||--o{ transactions : "to_account_id (transfers)"
-  categories ||--o{ categories : "parent_id (subcategory)"
-  categories ||--o{ transactions : "category_id"
-  loans ||--o{ transactions : "loan_id"
-  investments ||--o{ transactions : "investment_id"
-  investments ||--o{ investment_valuations : "investment_id"
+**Connection PRAGMAs (every open, F-14):** `PRAGMA key`, assert `cipher_version`, `PRAGMA foreign_keys = ON`, `PRAGMA journal_mode = WAL`, `PRAGMA trusted_schema = OFF`.
 
-  accounts {
-    text id PK
-    text name
-    text type "bank|cash|wallet|credit_card"
-    int opening_balance "minor units, signed (card debt = negative)"
-    text opening_date "YYYY-MM-DD"
-    int archived
-    int sort_order
-  }
-  categories {
-    text id PK
-    text parent_id FK "NULL = top level; max depth 2"
-    text kind "income|expense|investment"
-    text name
-    text icon
-    int archived
-    int sort_order
-  }
-  transactions {
-    text id PK
-    text kind "income|expense|transfer|investment_out|investment_in|loan_in|loan_payment|adjustment"
-    int amount "minor units, > 0"
-    text date "YYYY-MM-DD local"
-    text account_id FK
-    text to_account_id FK "transfer only"
-    text category_id FK "income/expense/investment kinds"
-    text loan_id FK "loan_in, loan_payment"
-    text investment_id FK "investment_out, investment_in"
-    int adjustment_sign "+1/-1, adjustment only"
-    text note
-    int created_at
-    int updated_at
-  }
-  loans {
-    text id PK
-    text name
-    text lender
-    int principal
-    int annual_rate_bps "e.g. 1050 = 10.50%"
-    int tenure_months
-    int emi_amount
-    int emi_day "1-28"
-    text start_date
-    text status "active|closed"
-  }
-  investments {
-    text id PK
-    text name
-    text type "sip|mutual_fund|stock|fd|rd|gold|ppf|nps|other"
-    text category_id FK
-    int archived
-  }
-  investment_valuations {
-    text id PK
-    text investment_id FK
-    text date
-    int value "user-entered current value"
-  }
-```
+### Tables
 
-Also: `settings(key TEXT PK, value TEXT)` (currency, week start, backup frequency, Wi-Fi only, lock on/off), `backup_log` (time, result, size, error), `_migrations`.
+| Table | Columns (main) |
+|---|---|
+| `accounts` | id, name, type `bank\|cash\|wallet\|credit_card` (loans live in their own table), `opening_balance` (signed minor units; card debt negative), `opening_date`, archived, sort_order |
+| `categories` | id, parent_id (NULL = top; depth ≤ 2), kind `income\|expense\|investment`, name, icon, archived, sort_order |
+| `transactions` | id, kind, amount (>0), date, account_id, to_account_id, category_id, loan_id, investment_id, `principal_part`, `interest_part`, `payment_type`, `gain_part`, `target_balance`, note, created_at, updated_at |
+| `loans` | id, name, lender, principal, tenure_months, emi_amount (user-overridable), emi_day (1–31, clamped to month end), start_date, `disbursed_to` `account\|third_party`, status `active\|closed` |
+| `loan_rates` | id, loan_id, from_date, annual_rate_bps (floating-rate history, F-11) |
+| `loan_outstanding_adjustments` | id, loan_id, date, outstanding (from the bank statement) |
+| `investments` | id, name, type `sip\|mutual_fund\|stock\|fd\|rd\|gold\|ppf\|nps\|other`, category_id, archived |
+| `investment_valuations` | id, investment_id, date, value |
+| `settings` | key, value: **shared** prefs only (currency, exponent, week start) |
+| `_migrations` | name, applied_at |
 
-**Constraints enforced in SQL** (CHECK constraints + triggers where SQLite allows): `amount > 0`; `transfer` ⇒ `to_account_id NOT NULL AND to_account_id <> account_id`;
-`loan_in/loan_payment` ⇒ `loan_id NOT NULL`; `investment_out/in` ⇒ `investment_id NOT NULL`; category kind must match transaction kind (trigger).
-**Indexes:** `transactions(date)`, `transactions(account_id, date)`, `transactions(category_id, date)`, `transactions(loan_id)`, `transactions(investment_id)`.
+Device-local data (lock, backup config, install_id, backup_log, acknowledgements) lives in **`device.db`**, never in backups (05 §6).
 
-**Deleting:** hard delete with confirmation (a soft-delete bin is a later feature). Categories/accounts with records can only be **archived**, never deleted, so history stays intact.
+### Transaction kinds and the field matrix (F-12, F-28)
 
-## 4. Money rules (the owner's semantics)
+R = required, — = must be NULL (CHECK constraints enforce this; the editor clears forbidden fields when the kind changes).
 
-| kind | Account effect | Counted in dashboard group | Shown on |
-|---|---|---|---|
-| `income` | + account | **Income** | Dashboard, category report |
-| `expense` | − account | **Expenses** | Dashboard, category report |
-| `transfer` | − from, + to | *not counted* (own money moving) | Accounts |
-| `investment_out` | − account | **Investments** (part of money out, shown separately) | Investments screen |
-| `investment_in` (redeem/maturity) | + account | **Investment returns** (part of money in, shown separately; Q-03) | Investments screen |
-| `loan_in` | + account | **Loans received** (part of money in, shown separately) | Loans screen |
-| `loan_payment` (EMI / prepayment) | − account | **Loan payments** (part of money out, shown separately) | Loans screen |
-| `adjustment` | ± account | *not counted* (correction) | Accounts |
+| kind | account_id | to_account_id | category_id (kind of category) | loan_id | investment_id | extra |
+|---|---|---|---|---|---|---|
+| `income` | R | — | R (income) | — | — | — |
+| `expense` | R | — | R (expense) | — | — | — |
+| `refund` (money back for an expense: refund, cashback, reversal) | R | — | R (expense) | — | — | — |
+| `transfer` | R | R (≠ account_id) | — | — | — | — |
+| `investment_out` | R | — | — (derived from the investment) | — | R | — |
+| `investment_in` (redeem / maturity / dividend) | R | — | — | — | R | `gain_part` ≥ 0 (≤ amount) |
+| `loan_in` | R, or NULL if `loans.disbursed_to = third_party` | — | — | R | — | — |
+| `loan_payment` | R | — | — | R | — | `payment_type` `emi\|prepayment\|fee`, `principal_part` + `interest_part` = amount (fee: both 0) |
+| `adjustment` | R | — | — | — | — | `target_balance` R (F-27) |
 
-**Account balance** = `opening_balance` + Σ(inflows into it) − Σ(outflows from it) for records dated **on or after** `opening_date`.
-Records dated before the opening date are allowed but flagged in the UI ("before opening balance date, not in balance").
-Balances may go negative (R-13). A credit card is an account whose balance is normally negative (amount owed).
+### Delete / archive rules
 
-### Dashboard maths (month M)
+| Entity | Has records? | Rule |
+|---|---|---|
+| Account | yes | Archive only. Archived accounts are **excluded** from the balances total but listed under "Archived" with their balance |
+| Category / subcategory | yes | Archive only (or "merge into…", which re-points records then deletes) |
+| Loan / investment | yes | Archive / close only. FKs are `ON DELETE RESTRICT` |
+| Transaction | n/a | Hard delete with confirmation |
+
+**Indexes:** `transactions(date)`, `(account_id, date)`, `(to_account_id, date)`, `(category_id, date)`, `(loan_id, date)`, `(investment_id, date)`.
+
+## 4. Money rules
+
+| kind | Account effect | Dashboard group |
+|---|---|---|
+| `income` | + | **Income** |
+| `expense` | − | **Expenses** (+ its category) |
+| `refund` | + | **Expenses** reduced (nets against its category; it is *not* income) |
+| `transfer` | − from, + to | not counted |
+| `investment_out` | − | **Investments** |
+| `investment_in` | + | principal part → **Investment withdrawals** (shown separately); `gain_part` → **Investment gains** |
+| `loan_in` | + (or none if third-party) | **Loans received** |
+| `loan_payment` | − | **Loan payments** (split: principal / interest / fees) |
+| `adjustment` | ± (computed) | not counted |
+
+### Balances (F-27)
+
+- **Account balance** = `opening_balance` + Σ effects of records dated **on or after** `opening_date`.
+- Adjustments store a **target balance**. Their effect is computed at read time as `target − balance just before it`, so editing an earlier record doesn't corrupt "my real balance was X".
+- **Transfers** whose date is before either account's opening date are **rejected** with an explanation (otherwise money disappears from the total).
+- Changing an account's `opening_date` shows which records start/stop counting and asks for confirmation.
+- **Dashboard totals ignore opening dates**: they count every income/expense in the period. Balances use opening dates. This is stated in the UI help.
+- Balances may go negative (R-13). A credit card's balance is normally negative.
+
+### Dashboard maths (period P = month / week / day)
 
 ```
+Income            = Σ income
+Expenses          = Σ expense − Σ refund
+Investments       = Σ investment_out
+Loan payments     = Σ loan_payment
+Loans received    = Σ loan_in
+Investment returns = Σ investment_in   (shown as: withdrawals + gains)
+
 Money in   = Income + Loans received + Investment returns
 Money out  = Expenses + Investments + Loan payments
 Net        = Money in − Money out
-Savings rate (optional tile) = (Income − Expenses) / Income   ← uses only "true" income/expense
+Savings rate = (Income − Expenses) / Income      (only "true" income/expense; hidden if Income = 0)
 ```
 
-The dashboard shows **Income** and **Expenses** big (the owner's "how much I earn vs how much I used"), then a row with Investments, Loan payments,
-Loans received, then **Net**. Totals for the week and day views use the same formulas over their date ranges.
+The dashboard headline is **Income vs Expenses** (the owner's "how much I earn vs how much I used"). A second row shows Investments, Loan payments, Loans received and Investment returns; then **Net**.
+Q-03 asks the owner to confirm that withdrawals count in Money in.
 
-### Loans and EMIs
+### Loans and EMIs (F-11, F-29)
 
-- On creating a loan, the app optionally records the `loan_in` (amount received into an account).
-- **EMI schedule** is computed, not stored: standard reducing-balance amortization
-  `EMI = P·r·(1+r)^n / ((1+r)^n − 1)`, `r = annual_rate/12`. The user may override the EMI amount (banks round differently). Interest/principal
-  split per installment is computed in integers with banker's rounding; the last installment absorbs the rounding difference.
-- **Outstanding** = principal − Σ(principal part of recorded payments). **EMIs paid** = count of `loan_payment` records. **Next due** = next `emi_day` after the last payment.
-- Reminders: a local notification at 09:00 on each EMI day (configurable / off). Text never includes the amount unless the user enables it (R-55).
+- **Schedule** = reducing-balance amortization using the rate in effect per period (`loan_rates`); `EMI = P·r·(1+r)^n / ((1+r)^n − 1)`, `r = rate/12`. The user can override the EMI (banks round differently).
+- Each payment stores **`principal_part` / `interest_part` / `payment_type`**, pre-filled from the schedule and editable (prepayments: all principal; fees: neither).
+- **Outstanding** = principal − Σ principal_part, or the latest `loan_outstanding_adjustments` value plus later principal parts (the bank statement wins).
+- **Installments** are matched to scheduled due dates (the first unmatched due date = **next due**). **EMIs paid** = matched `emi` payments; prepayments/fees are listed separately.
+- `emi_day` 1–31, clamped to the last day of short months.
+- **Third-party disbursal** (car/home loan paid to the dealer/builder): `loans.disbursed_to = third_party`, and `loan_in` has no account (no balance effect). Optionally an asset note. It still shows under Loans received.
+- Reminders: **one repeating local notification per active loan** (avoids iOS's 64 pending-notification limit), text without amounts by default. Android 13+ asks for notification permission at the moment the first reminder is enabled (S-08 checks the merged manifest for exact-alarm permissions).
 
-### Investments
+### Investments (F-13)
 
-- **Invested** = Σ `investment_out` − Σ `investment_in` (net cash in), per investment.
-- **Current value** = latest `investment_valuations.value` (manual entry); **Gain** = current value − invested (shown only if a valuation exists).
+- **Cost basis** = Σ investment_out − Σ (investment_in − gain_part), clamped at ≥ 0. Partial withdrawal reduces cost basis by its principal part.
+- **Current value** = latest valuation; it's marked **stale** if a flow happened after it ("update value").
+- **Gain** = current value − cost basis (only with a non-stale valuation); realised gains = Σ gain_part.
+- FD maturity example: ₹1,07,000 back with ₹7,000 interest → withdrawals ₹1,00,000, gains ₹7,000; the dashboard shows both lines, not a ₹1.07L "return".
 
 ## 5. Key flows
 
-**Add expense:** FAB → amount keypad (integer entry, no float parsing) → category → subcategory → account (default = last used) → date (default today) → note → Save.
-One SQL transaction. The list and summaries re-query through the change listener.
+**Add expense:** FAB → amount keypad (integer entry) → category → subcategory → account (last used) → date (today) → note → Save (one SQL transaction).
 
-**App start:** open DB → `PRAGMA key` from secure store → assert `cipher_version` → run migrations (one transaction, as in the prototype) → if lock enabled, show lock → dashboard → `backupDue()` check.
+**App start:** read keys (06 distinguishes "not readable now" from "missing") → open DBs with the PRAGMAs → check for a `restore.json` marker (05 §7) → migrations (§6) → lock → dashboard → `backupDue()`.
 
-**First launch (no DB, no key):** onboarding → choose currency and week start → "Restore from Google Drive" / "Import backup file" / "Start fresh" → (fresh) create accounts with opening balances.
+**First launch:** wipe stale secure-store items → onboarding (currency + exponent, week start) → Restore from Drive / Import file / Start fresh → "Protect your data" step (06) → accounts with opening balances.
 
-## 6. Migrations policy
+## 6. Migrations (F-14)
 
-- Numbered `NNN_name.sql`, applied in order inside one transaction, recorded in `_migrations` (prototype pattern).
-- Never edit a shipped migration; add a new one. Every migration ships with a backfill statement when existing rows need a value (prototype lesson: the
-  `category_manual` default was a guess about old data).
-- The backup header stores `schema_version`. Restore of an **older** backup runs pending migrations after restore; restore of a **newer** backup is refused with
-  "Update the app to restore this backup".
+- Numbered `NNN_name.sql`, recorded in `_migrations`. Each migration is one transaction.
+- **Before running any pending migration**, copy `finance.db` (still SQLCipher-encrypted) to `finance.db.pre-migrate`; keep the latest copy until the next successful launch.
+- Table-rebuild migrations (SQLite can't ALTER most constraints): runner sets `PRAGMA foreign_keys=OFF` **outside** the transaction, runs the migration transaction, runs `PRAGMA foreign_key_check` (must be empty), then `foreign_keys=ON`.
+- Never edit a shipped migration; every migration ships with any needed **backfill** (prototype lesson P-3).
+- Backups: older → restored then migrated; newer → refused (05 §7).

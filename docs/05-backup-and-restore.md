@@ -1,109 +1,154 @@
 # 05: Backup, restore, export, import
 
-Requirements covered: R-40…R-47, R-52. Spikes this design depends on: **S-01** (snapshot with SQLCipher), **S-02** (appDataFolder across
-Android/iOS and reinstall), **S-03** (sign-in + token), **S-04** (KDF speed), **S-05** (background task behaviour).
+Requirements: R-40…R-47, R-52. Depends on spikes **S-01** (snapshot), **S-02** (appDataFolder across clients/reinstall), **S-03** (sign-in/token),
+**S-04** (KDF), **S-05** (background pipeline), **S-09** (Drive metadata behaviour). Revised after review round 1 (F-01, F-02, F-07…F-10, F-15…F-17, F-30, F-31, F-33, F-39).
 
-## 1. What a backup is
+## 0. Principles
 
-A single file, **`finance-backup.ftbk`**, that is exactly the same bytes whether it's exported to Files or uploaded to Drive.
+1. **Never destroy the last good backup** before a newer one is fully committed and verified.
+2. **Never overwrite someone else's backup silently**: another phone, another app version, another person.
+3. **No plaintext financial data ever touches disk outside the encrypted DB** (memory-only snapshot where possible).
+4. **One global lock**: backup, restore, export, import and the background task never run at the same time (an in-process mutex plus a lock row/file).
+
+## 1. The backup file (`.ftbk`, format v1)
+
+Identical bytes for Drive upload and Export.
 
 ```
-offset  content
-0       magic "FTBK" (4 bytes)
-4       format_version (uint16) = 1
-6       header_length (uint32)
-10      header JSON (UTF-8, NOT secret):
-          { "kdf": "PBKDF2-SHA256", "iterations": N, "salt": b64(16B),
-            "cipher": "AES-256-GCM", "nonce": b64(12B),
-            "schema_version": 3, "app_version": "1.2.0", "created_at": "2026-…Z",
-            "payload_bytes": 123456 }
-…       ciphertext + 16-byte GCM tag  (encrypts the payload below)
+offset  bytes  content (all integers little-endian)
+0       4      magic "FTBK"
+4       2      format_version = 1
+6       4      header_length  (≤ 4096, else reject before allocating)
+10      n      header JSON (UTF-8). NOT secret, contains no financial data:
+               { "kdf": {"name": "PBKDF2-SHA256" | "scrypt" | …, params…, "salt": b64},
+                 "cipher": "AES-256-GCM", "nonce": b64(12),
+                 "schema_version": 3, "app_version": "1.2.0", "created_at": "…Z" }
+10+n    …      ciphertext ‖ 16-byte GCM tag
 ```
 
-**Payload (plaintext before encryption)** = a plain (non-SQLCipher) SQLite database snapshot. The header JSON is passed as GCM **additional authenticated
-data (AAD)**, so tampering with any header field (iterations, schema version) makes decryption fail. The header holds **no financial data**: no names,
-amounts or record counts (counts would leak how active the user is).
+- **AAD = the raw file bytes from offset 0 to the end of the header** (magic, version, length and the exact header bytes as written, never re-serialised), so a downgrade or header tamper fails authentication.
+- No `payload_bytes` and no record counts in the header (they leak activity; the ciphertext length is unavoidable).
+- A fresh random nonce for every file. The salt is fixed per password (see §2).
+- v1 encrypts the payload in one shot (fine for ≤ ~20 MB). **Format v2 (planned, before attachments exist):** chunked AEAD (STREAM construction) so large payloads never sit fully in the JS heap.
+- **Self-check:** after producing a file, the app decrypts it once in memory and runs `PRAGMA integrity_check` on the result **before** uploading or sharing.
 
-Why a whole SQLite DB rather than JSON: restore is a file swap plus migrations, with nothing to re-insert row by row. Integrity is checked with `PRAGMA integrity_check`.
+**Payload** = a plain SQLite database image produced in memory (§3).
 
 ## 2. Keys and passwords
 
-- **Backup password** (set once when enabling backup or exporting; Q-02). Key = PBKDF2-HMAC-SHA256(password, random salt, N iterations) → 32 bytes.
-  N is decided by S-04 (target ≥ 600,000; it's stored in the header, so it can be raised later without breaking old files).
-- The **DB key** (device secret in Keychain/Keystore) is **never** put in the backup. Restore re-encrypts the restored data with the new device's own DB key.
-- Password strength: minimum 8 characters, strength meter, and an explicit warning screen: **"If you forget this password, nobody, including us, can recover your backup."**
-- The password is cached in secure store **only if** the user opts into automatic backups (needed to encrypt unattended). Otherwise it's asked for at each manual backup.
-- Change password = next backup is written with the new key (the old file is replaced).
+- **Backup password**: chosen once. Rule: zxcvbn score ≥ 3, **or** accept an app-generated 5-word passphrase (offered by default). Warning screen:
+  *"If you forget this password, nobody, including us, can recover your backup."*
+- **KDF**: chosen by S-04. Preference order: **Argon2id or scrypt** if a native implementation is available and fast enough on a low-end Android phone; otherwise **PBKDF2-SHA256 ≥ 600,000** iterations.
+  The algorithm and parameters live in the header, so they can be strengthened later.
+- **Derived key cached, password never stored.** When automatic backups are on, the app stores the **32-byte derived key + its salt** in secure store (class: §06 D-08),
+  not the password. Each new file reuses that salt and gets a new nonce. Changing the password = new salt + new key; the next backup replaces the file.
+- **Password check-ins** (against K-01): 7 days after setup, then every 90 days, the app asks the user to type the password and verifies it by deriving the key and comparing it with the cached one (constant-time). The user can postpone.
+- **Reinstall hygiene:** iOS Keychain items can survive app uninstall. On first launch with no DB, the app **wipes all its secure-store items** before onboarding.
 
-## 3. Making the snapshot (depends on S-01)
+## 3. Making the snapshot (S-01 picks the method)
 
-Goal: a consistent, **plaintext SQLite file that exists only briefly in the app's private cache**, then gets encrypted and deleted.
+Candidates, in order of preference:
+- **A (memory only):** `ATTACH DATABASE ':memory:' AS snap KEY ''` → `SELECT sqlcipher_export('snap')` → serialize `snap` to bytes (expo-sqlite `serializeAsync`, if it can target an attached/in-memory DB) → encrypt. Nothing is written to disk.
+- **B (temp file, hardened):** export to `cache/backup-tmp/snap.db` with `journal_mode=MEMORY`, iOS file protection *Complete*; encrypt; delete the **whole directory** (`backup-tmp/`) in `finally` and at every app start.
+- **C:** expo-sqlite `backupDatabaseAsync` / `serializeAsync` on the main DB, if S-01 shows they produce plaintext from SQLCipher.
 
-Candidate A (documented SQLCipher approach): `ATTACH DATABASE '<cache>/snap.db' AS plaintext KEY ''; SELECT sqlcipher_export('plaintext'); DETACH DATABASE plaintext;`
-Candidate B: expo-sqlite `serializeAsync` / `backupDatabaseAsync` (behaviour with SQLCipher unknown).
-S-01 picks the one that (1) works on both OSes with SQLCipher, (2) gives a consistent copy while the app is open, (3) never leaves plaintext outside the app sandbox.
-The snapshot file is deleted in a `finally` block; on next app start, any leftover `snap*.db` is wiped.
+Pre-backup sanity gate (F-10): `PRAGMA integrity_check` and `PRAGMA foreign_key_check` must pass. For **unattended** backups, also compare the record count with the count at
+the last successful backup (stored **locally**, not in the header). A drop of more than 30% or more than 200 records pauses the automatic backup and asks the user
+("Your data shrank a lot since the last backup. Back up anyway?").
 
 ## 4. Google Drive (scope `drive.appdata` only)
 
-- **Sign-in:** Settings → Backup → "Connect Google Drive" → Google sign-in sheet → consent for "app's own configuration data in your Google Drive". The app stores the
-  account email (shown in Settings) and lets the SDK manage tokens.
-- **Where:** the hidden **appDataFolder** of that Google account. The user can't see or accidentally delete it in the Drive UI (verified behaviour). It's removed if the user
-  disconnects the app in Drive settings. The Settings screen explains both points.
-- **One file per Google account (R-42, R-44):** the backup name is fixed. Different person = different Google account = different appDataFolder, so data never mixes.
-- **Safe overwrite (R-42):**
-  1. Before the **first** backup from this install, `files.list` in appDataFolder. If a backup exists that **this install didn't create** (e.g. from an old phone),
-     show: *"A backup from 12 Mar 2026 already exists in this Google account. Backing up now will REPLACE it. Restore it instead?"* [Restore] [Replace] [Cancel].
-  2. Upload the new file under a temporary name (`finance-backup.ftbk.uploading`).
-  3. Verify: the Drive file's size matches the local file's size, and its `md5Checksum` (if returned by the API; S-02 confirms) matches the local MD5.
-  4. Delete the old `finance-backup.ftbk`, then rename the new one to the final name.
-  5. If any step fails, the old backup is untouched; the leftover temp file is cleaned up on the next run.
-- **Uploads:** multipart upload for ≤ 5 MB, resumable upload above that (Drive REST v3). Retry with exponential backoff on 429/5xx; give up after 3 attempts and record it in `backup_log`.
-- **Network rule (R-47):** check `expo-network` state: Wi-Fi only (default) or any network.
+**Sign-in:** Settings → Backup → "Connect Google Drive" → consent → the app shows the connected email.
+
+**Where:** the hidden **appDataFolder** of that Google account. Facts (VERIFIED, 02 §C): users can't open it in the Drive UI, **but they can delete it manually** (Drive settings → Manage apps),
+and it's deleted if they uninstall the app from their My Drive. The Settings screen explains this, and offers **"Delete my backup from Google Drive"**.
+
+**Identity metadata on every backup file** (Drive `appProperties`; behaviour confirmed in S-09):
+`role=backup`, `state=committed|uploading`, `generation` (integer, +1 per backup), `install_id` (random UUID per installation, device-local),
+`schema_version`, `created_at`.
+
+**"One backup" in the UI, two generations on Drive (F-01, F-10).** The user sees one backup (the latest). Drive holds at most **two committed files**: *latest* and *previous*.
+Restore offers the previous one only behind "Advanced → restore the older backup". This keeps the owner's "one file, overwrite" model while making a bad overwrite recoverable.
+
+**Upload algorithm (crash-safe):**
+1. `files.list` (appDataFolder, `appProperties has role=backup`) → find *latest* committed (highest `generation`).
+2. **Ownership check, before every upload (F-02, F-09):**
+   - If *latest* has an `install_id` ≠ this install's ID **and** this install hasn't already acknowledged that ID for **this Google account** → stop. Ask: *"This Google account has a backup from another phone (created <date>). Replacing it will lose that phone's data. Restore it, Replace it, or Cancel?"* Scheduled backups stay paused until the user answers.
+   - If *latest*.`schema_version` > ours → refuse ("A newer app version made this backup. Update the app first.").
+   - The acknowledgement is stored device-locally per (install_id, Google account) and cleared on any account change.
+3. Create the new file with `state=uploading`, `generation = latest+1` (multipart ≤ 5 MB, resumable above).
+4. Verify: Drive-reported `size` (and `md5Checksum` if S-09 confirms it's returned for appDataFolder files) equals the local values.
+5. Mark the new file `state=committed` (metadata-only `files.update`).
+6. Delete committed files older than *previous* (keep the newest two). Delete stale `uploading` files only if they're **older** than the newest committed file (never the only copy).
+7. Any failure before step 5 leaves *latest* untouched. Retries: exponential backoff on 429/5xx, at most 3 attempts per trigger; the result goes to `backup_log`.
+
+Restore candidates = committed files (newest first). If no committed file exists but an `uploading` one does, it's offered as *"incomplete backup, may fail"* (never auto-deleted).
+
+**Network rule (R-47):** Wi-Fi only (default) or any network (`expo-network`).
 
 ## 5. Schedules (R-41)
 
-Options: **Never · Daily · Weekly · Monthly · Manual only ("Back up now" button)**.
+Options: **Never · Daily · Weekly · Monthly · Manual only**.
 
-`backupDue()` = enabled && Drive connected && password cached && network rule satisfied && `now − last_success ≥ period`.
+`backupDue()` = enabled ∧ Drive token available ∧ derived key cached ∧ ownership acknowledged ∧ network rule ∧ `now − last_success ≥ period`.
 
-Triggers (because iOS doesn't honour exact schedules; see 02 §D):
-1. **App open / resume:** run `backupDue()` → back up silently with a small progress indicator.
-2. **Background task** (`expo-background-task`, minimum interval requested 12 h): run `backupDue()`. Best effort: Android WorkManager is fairly reliable;
-   iOS runs it at the system's discretion (often overnight) and **never after the user swipes the app away**.
-3. **Manual:** "Back up now".
+Triggers: (1) **app open/resume**; (2) **expo-background-task**, requested every 12 h, best effort (iOS often overnight; never after the user swipes the app away); (3) **"Back up now"**.
 
-The UI never claims a backup happened unless `backup_log` has a success: "Last backup: today 02:14 · 1.2 MB · Google Drive (a…@gmail.com)".
-If the last success is older than 2× the period, Settings shows a warning badge.
+**Health shown immediately, not after 2× the period (F-08):** if backup is enabled but any precondition fails (no key, token revoked, ownership question pending, Drive full),
+Settings and the dashboard show a badge right away with the reason and a one-tap fix. "Last backup" text comes only from successful `backup_log` rows.
 
-## 6. Restore
+## 6. What's inside the backup vs device-local (F-08)
 
-**On a fresh install (R-43):** onboarding offers **Restore from Google Drive** → sign in → `files.list` → shows date, size and app version of the backup → enter backup password →
-download to cache → verify magic/format → derive key → decrypt (GCM tag check = integrity + right password) → write plaintext snapshot to cache →
-`PRAGMA integrity_check` → check `schema_version` (newer than the app → refuse) → create a new SQLCipher DB with this device's key and import
-(`sqlcipher_export` into it, or the S-01 equivalent) → run migrations → delete all temp files → open dashboard.
+| Data | In backup? | Where it lives on device |
+|---|---|---|
+| Accounts, categories, transactions, loans, investments, valuations | Yes | SQLCipher DB |
+| Shared preferences: currency (+ minor-unit exponent), week start, display options | Yes | DB `settings` table |
+| **Device-local**: install_id, lock on/off + timeout, backup frequency, Wi-Fi rule, connected account, ownership acknowledgements, last-backup record count, `backup_log`, notification prefs | **No** | Separate small **device DB** (`device.db`, also SQLCipher, same key) + secure store |
 
-**From Settings on an existing install:** same flow, but first a hard warning: *"This replaces ALL data on this phone with the backup from <date>."*
-The current DB is kept as `finance.db.pre-restore` until the restore succeeds, then deleted (rollback on failure).
+After restoring on a new phone: the lock is off (re-enable if the device supports it); backup is **not** enabled until the user answers *"Keep backing up to <account>?"* (which also caches the key);
+`backup_log` starts empty.
 
-**Wrong password:** GCM authentication fails → "Wrong password or damaged file". Unlimited retries; nothing is modified until success.
+## 7. Restore (F-07, F-15, F-39)
 
-## 7. Export and import (R-45)
+**Pipeline:** get the file (Drive download or document picker) → parse with limits (magic, version, header ≤ 4 KB) → ask for the password → derive the key → decrypt **in memory** (GCM tag = right password + intact file) → open the payload as an **in-memory, read-only** DB with `PRAGMA trusted_schema=OFF` → validate.
 
-- **Export:** builds the same `.ftbk` (password required) into cache → share sheet (`expo-sharing`) → user picks Files / Drive app / email. The file is deleted from cache afterwards.
-- **Import:** `expo-document-picker` → same restore pipeline as §6.
-- The app registers no file-type association in v1 (so other apps can't push files into it); Later: "Open with" support.
+**Validate, don't trust (F-15):**
+- The payload's `_migrations` table is the source of truth for its schema version; it must match the header's `schema_version`, or reject.
+- If newer than the app → refuse with "Update the app". If older → OK.
+- Compare `sqlite_master` with the exact expected schema for that version (table/column list); any unknown trigger/view/table → reject.
 
-## 8. Edge cases checklist (each becomes a test)
+**Import by copying rows, never by trusting the file:** create a fresh `finance.db.restoring` (SQLCipher, this device's key), run **our** migrations up to the payload's version,
+copy rows table by table with our own `INSERT … SELECT` from the attached validated payload, run the remaining migrations up to current, then
+`integrity_check` + `foreign_key_check`.
+
+**Swap as a persisted state machine** (`restore.json` marker in app storage: `{phase, paths}`):
+1. `prepared`: `finance.db.restoring` complete and verified.
+2. Close every connection (UI provider, hooks, background task: the global lock is held), `PRAGMA wal_checkpoint(TRUNCATE)` on the current DB.
+3. `swapping`: rename `finance.db` (+`-wal`/`-shm` if present) → `finance.db.pre-restore`; rename `finance.db.restoring` → `finance.db`.
+4. `verifying`: open the new DB, read check (counts per table > 0 where expected) → `done`: delete `.pre-restore`, delete the marker.
+5. **App start reads the marker:** `prepared` → discard `.restoring`; `swapping` → finish or roll back from `.pre-restore`; `verifying` → re-verify or roll back. A crash at any point leaves exactly one valid DB.
+6. Remount the DB provider (single React context re-keyed after restore; no OTA/`expo-updates` dependency).
+
+**Fresh-install restore (R-43):** onboarding → "Restore from Google Drive" (sign in → list → shows date and app version) or "Import a backup file" → pipeline above.
+**Existing install:** a hard warning first: *"This replaces ALL data on this phone with the backup from <date>."*
+**Wrong password:** "Wrong password or damaged file"; nothing is changed; unlimited retries.
+
+## 8. Export and import (R-45)
+
+- **Export:** produce `.ftbk` in memory → write to `cache/export/` → share sheet → delete after the share sheet closes (and on next start).
+- **Import:** document picker → restore pipeline (§7).
+- No file-type association in v1.
+
+## 9. Edge cases (each becomes a test, see 08)
 
 | Case | Behaviour |
 |---|---|
-| App killed mid-upload | Old backup intact; temp file cleaned up next run |
-| Drive full (`storageQuotaExceeded`) | Clear error, no retries until next trigger |
-| Token revoked / user removed app access in Google settings | Settings shows "Reconnect Google Drive"; schedule paused |
-| Backup made on Android, restore on iPhone | Works only if S-02 passes; otherwise documented workaround: export file → import |
-| Two phones backing up to the same Google account | Last writer wins; the first-backup warning (§4.1) catches the common case. Documented limitation (no multi-device sync in v1) |
-| Backup from a newer app version | Refused with "Update the app" |
-| Backup from an older app version | Restored, then migrated |
-| Very large DB (≥ 50 MB, e.g. later with attachments) | Resumable upload; progress UI; Later feature |
-| Phone clock wrong | `created_at` informational only; ordering uses Drive's `modifiedTime` |
+| App killed at any upload step | *latest* intact; the new file stays `uploading` and is cleaned up only once a newer committed file exists |
+| App killed at any restore step | `restore.json` marker drives finish-or-rollback at next start |
+| Two phones on one Google account | Ownership check stops the second phone before its first overwrite and after any change of owner |
+| Switch Google account | Ownership check runs again for the new account; never overwrites the other person's file silently |
+| Mass delete / logic bug before a nightly backup | Shrink gate pauses unattended backup; the *previous* generation is still on Drive |
+| Drive full / token revoked / folder deleted by the user | Badge + reason immediately; the next backup recreates the folder |
+| Backup from newer app / older app | Refused / restored then migrated |
+| Android → iPhone | Works via Drive only if S-02 passes; otherwise Export → Import |
+| Crafted malicious file | Rejected by size limits, GCM tag, schema whitelist; rows copied by our SQL only |
