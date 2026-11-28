@@ -8,7 +8,7 @@ The prototype's lesson: the browser test found 3 bugs that 45 unit tests missed.
 |---|---|---|---|---|
 | Unit (domain) | Jest | Node (CI + local) | money formatting/parsing, balances, month/week/day summaries, EMI schedule & rounding, backup header encode/decode, `backupDue()` | every PR |
 | Repository | Jest + `node:sqlite` via the `Db` interface | Node | every SQL query, migrations from empty **and** from each previous schema, constraints/triggers reject bad rows | every PR |
-| Crypto | Jest + Node WebCrypto | Node | `.ftbk` round-trip, wrong password fails, header tamper fails (AAD), truncated file fails | every PR |
+| Crypto | Jest + Node crypto, using the KDF S-04 picks (WebCrypto PBKDF2, `crypto.scrypt`, or an Argon2 package) | Node | `.ftbk` round-trip, wrong password fails, header tamper fails (AAD), truncated file fails | every PR |
 | Component | React Native Testing Library | Node | forms (amount keypad, category picker), dashboard tiles render the right totals | every PR |
 | E2E | **Maestro** flows (`e2e/*.yaml`) | Android emulator (Windows/Linux), iOS simulator (Mac) | onboarding, add/edit/delete, transfer, loan + EMI, investment, month switch, export → import, lock | before every release; nightly once stable |
 | Device-only | Manual script (checklist) | Real Android + real iPhone | SQLCipher active (`cipher_version`), Drive backup/restore, background task, biometrics, app-switcher blur, notifications | every release candidate |
@@ -29,7 +29,7 @@ so the device-only checklist re-runs a smoke query set on the phone (a hidden "s
 | **Ownership** | Two simulated installs + account switch → no silent overwrite (05 §4 step 2); newer-schema backups are never overwritten |
 | **Malicious payloads** | Payloads with extra triggers/views/tables, wrong `_migrations`, mismatched header → rejected |
 | **Real store upgrade** | Install store build vN with data → update to vN+1 → the SQLCipher DB migrates in place (not only via restore), the pre-migration copy exists |
-| **Encrypted at rest** | Maestro on an emulator with a **production-profile** build: first 16 bytes of `finance.db` ≠ `SQLite format 3\0` |
+| **Encrypted at rest** | A hidden **self-test screen** in a `preview` build profile (identical to production plus a debug entry point) reads its own `finance.db` header and asserts the first 16 bytes ≠ `SQLite format 3\0`; Maestro taps it and checks the result. Maestro can't read the app sandbox and `run-as` fails on production builds (G-20) |
 | **Money invariants** (property-based, fast-check) | Σ balances = Σ openings + Σ net flows; transfers net to zero; refunds never raise Income; investment cost basis ≥ 0 |
 | **Dates** | Timezone changes, DST transitions, week-start boundaries, month ends (EMI day 31 in February) |
 | **Release-only behaviour** | R8/Hermes production build runs the self-test screen; no `console.*` output |
@@ -45,7 +45,7 @@ A dev-only "seed 10,000 records" button; measure cold start, dashboard query and
 # .github/workflows/ci.yml (planned)
 on: [pull_request, push to app/main]
 jobs:
-  check:   ubuntu-latest · node 22 · npm ci · npm run lint · npm run typecheck · npm test -- --ci
+  check:   ubuntu-latest · node ≥ 22.13 (node:sqlite without a flag) · npm ci · npm run lint · npm run typecheck · npm test -- --ci
   e2e-android (later, nightly): ubuntu + Android emulator (reactivecircus/android-emulator-runner) + maestro
   release (on tag v*): eas build --platform all --non-interactive --profile production   (EXPO_TOKEN secret)
 ```

@@ -19,7 +19,7 @@ All facts checked on **2026-11-28**. Tags: `VERIFIED` (official page read), `SEC
 |---|---|---|
 | `expo-sqlite` config option **`useSQLCipher`** (default false) switches to SQLCipher. Not supported in Expo Go; needs prebuild/dev build. | VERIFIED (read) | https://docs.expo.dev/versions/latest/sdk/sqlite/ |
 | The key is set with **`PRAGMA key = '…'`** right after opening. "If the app binary does not include SQLCipher, `PRAGMA key` has no effect and does not throw." **Check `PRAGMA cipher_version` at startup.** | VERIFIED (read) | same |
-| expo-sqlite has `backupDatabaseAsync`, `serializeAsync` (→ Uint8Array), `deserializeDatabaseAsync`, `SQLite.defaultDatabaseDirectory`, session/changeset APIs. | VERIFIED (read; backup/serialize from page summary) | same |
+| expo-sqlite has `backupDatabaseAsync`, `serializeAsync` (→ Uint8Array), `deserializeDatabaseAsync`, `SQLite.defaultDatabaseDirectory`, session/changeset APIs. | VERIFIED (read: SQLCipher option, PRAGMA key, directory) / SECONDARY (backup/serialize APIs, from the fetch tool's summary) → S-01 | same |
 | How these backup/serialize APIs behave **with SQLCipher** (encrypted pages vs plaintext, keyed target DB) | **UNVERIFIED** → spike **S-01** | n/a |
 | Drizzle ORM supports expo-sqlite with bundled migrations (`useMigrations`), but its docs install **`drizzle-orm@rc` / `drizzle-kit@rc`** (release-candidate packages). | VERIFIED (read) | https://orm.drizzle.team/docs/connect-expo-sqlite |
 
@@ -48,14 +48,14 @@ All facts checked on **2026-11-28**. Tags: `VERIFIED` (official page read), `SEC
 | `expo-background-task`: Android uses WorkManager; **minimum interval 15 min**, default 12 h. | VERIFIED (read) | https://docs.expo.dev/versions/latest/sdk/background-task/ |
 | iOS uses BGTaskScheduler; "the system may choose to run the task at a later time"; "short intervals are often ignored; the system typically runs background tasks during specific windows, such as overnight." | VERIFIED (read) | same |
 | Tasks run only with enough battery (or charging) **and network available**. "Background tasks are stopped if the user kills the app"; on iOS swiping the app away "fully terminates it". Not available on iOS simulators. | VERIFIED (read) | same |
-| **Consequence:** a WhatsApp-style exact schedule can't be guaranteed on iOS. Plan: background task (best effort) **plus** a "backup due?" check every time the app opens/resumes (see 05). | Design decision | n/a |
+| **Consequence:** a WhatsApp-style exact schedule can't be guaranteed on iOS. Plan: background task (best effort) **plus** a "backup due?" check every time the app opens/resumes (see 05). | n/a (design, not a fact) | n/a |
 
 ## E. Crypto libraries
 
 | Fact | Status | Source |
 |---|---|---|
 | `react-native-quick-crypto` implements WebCrypto **AES-GCM** encrypt/decrypt and **PBKDF2** deriveBits/deriveKey; installed with `expo install` + prebuild. | SECONDARY (coverage page snippet) | https://margelo.github.io/react-native-quick-crypto/docs/introduction/coverage |
-| scrypt / Argon2 availability in RN | UNVERIFIED (not needed: we use PBKDF2-SHA256) | n/a |
+| scrypt / Argon2id availability and speed in RN | UNVERIFIED → spike **S-04** | n/a |
 | PBKDF2 speed on a low-end Android at a high iteration count | **UNVERIFIED** → spike **S-04** | n/a |
 
 ## F. Charts
@@ -72,7 +72,7 @@ All facts checked on **2026-11-28**. Tags: `VERIFIED` (official page read), `SEC
 | Personal accounts created after 2023-11-13 must run a **closed test with ≥12 testers opted in continuously for ≥14 days** before applying for production; the application asks for a summary of tester feedback; review "usually takes seven days or less". Insufficient engagement → keep testing. | VERIFIED (read) | https://support.google.com/googleplay/android-developer/answer/14151465 |
 | From **2026-08-31**, new apps and updates must **target Android 16 (API 36)**. Expo SDK 58 targets 36. Expect API 37 around Aug 2027 (secondary). | SECONDARY (official page, seen only as a search snippet) | https://developer.android.com/google/play/requirements/target-sdk |
 | **Financial features declaration** is mandatory for every app, including test tracks. Apps without financial features must still certify "My app doesn't provide any financial features". Extra documents are needed only for personal-loan features (direct lender, facilitator). | VERIFIED (read) | https://support.google.com/googleplay/android-developer/answer/13849271 |
-| Our app *records* loans; it doesn't lend or facilitate. Inference: declare **"doesn't provide any financial features"**. | Inference (not stated by Google) → confirm at submission | same |
+| Our app *records* loans; it doesn't lend or facilitate. Inference: declare **"doesn't provide any financial features"**. | UNVERIFIED (our inference; Google doesn't address this case) → task **T-FIN** at submission | same |
 | **Data safety**: "'Collect' means transmitting data from your app off a user's device." On-device-only processing needn't be disclosed. **End-to-end encrypted** data that's "unreadable by you or anyone other than the sender and recipient" needn't be disclosed. FAQ: a user's own Drive upload isn't collection *if the app never collects or accesses the data*. Even apps collecting nothing must fill the form **and give a privacy-policy link**. | VERIFIED (read) | https://support.google.com/googleplay/android-developer/answer/10787469 |
 | **Android developer verification**: for Play apps, "for most Play developers, no new action is required … Google Play automatically registers 99% of apps." Enforcement starts 2026-09-30 in BR/ID/SG/TH, globally "2027 and beyond". | VERIFIED (read) | https://developer.android.com/developer-verification |
 | Play registration fee: one-time; amount **$25** appears only as a comparison in the verification FAQ. | SECONDARY (amount appears only on a Google page about developer verification) | developer-verification FAQ |
@@ -95,6 +95,19 @@ All facts checked on **2026-11-28**. Tags: `VERIFIED` (official page read), `SEC
 
 | Fact | Status | Source |
 |---|---|---|
-| EAS Build compiles iOS in the cloud on macOS workers; EAS Submit uploads to App Store Connect. **A Mac isn't required to build or ship iOS.** | VERIFIED (pricing page lists iOS builds and "Submit to … App Store") | https://expo.dev/pricing |
+| EAS Build compiles iOS in the cloud on macOS workers; EAS Submit uploads to App Store Connect. **A Mac isn't required to build or ship iOS.** | SECONDARY (inferred from the pricing page listing iOS builds and "Submit to … App Store") → proven by S-07 | https://expo.dev/pricing |
 | iOS **Simulator** and Xcode debugging need a Mac. A physical iPhone can run a development build installed via EAS internal distribution (ad hoc; requires a paid Apple account and device registration). | UNVERIFIED → S-07 | https://docs.expo.dev/build/internal-distribution/ |
-| Android emulator + Maestro run on Windows. | UNVERIFIED (common practice; confirmed in week 1) | n/a |
+| Android emulator + Maestro run on Windows. | UNVERIFIED → task **T-WINDEV** (week 1 setup) | n/a |
+
+## J. Added after review round 2 (sources for facts used in other files)
+
+| Fact | Status | Source |
+|---|---|---|
+| On Android 12+, on devices from some manufacturers, `android:allowBackup="false"` disables cloud backup but **not device-to-device transfer**; `dataExtractionRules` with `<device-transfer>` excludes are needed. | SECONDARY (read by the round-1 reviewer, quoted in 12) → **S-08** | https://developer.android.com/about/versions/12/behavior-changes-12 |
+| PBKDF2-HMAC-SHA256 ≥ 600,000 iterations (OWASP password-storage guidance). | SECONDARY (commonly cited; not re-read) | https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html |
+| App Store Connect needs an EU **DSA trader** declaration for EU distribution. | UNVERIFIED (reviewer's knowledge) → task **T-DSA**, week 0 | n/a |
+| New Play personal accounts must verify access to a physical Android device in the Play Console app. | UNVERIFIED (reviewer's knowledge) → task **T-PLAYVERIFY**, week 0 | n/a |
+| Apple Support can convert an individual membership to an organization. | SECONDARY (forum report) | https://developer.apple.com/forums/thread/717500 |
+| `node:sqlite` works without a flag from Node 22.13. | UNVERIFIED (reviewer's knowledge) → CI pins Node ≥ 22.13; the first CI run confirms | n/a |
+| Indian banks usually extend tenure (not EMI) on floating-rate changes. | UNVERIFIED (common practice) → user-selectable `on_rate_change` | n/a |
+| Play review time for closed-track **updates** (budgeted 1–3 days). | UNVERIFIED estimate → measured on the first update | n/a |

@@ -34,7 +34,7 @@ Initial plan written from the owner's brief + research (02). Unverified facts co
 
 **Setup:** a fresh agent with no context read all 13 docs and was told to *break* the plan (money maths, data loss, crypto, facts, missing requirements, timeline, tests, store blockers).
 It checked two facts on the web (Android 12 D2D behaviour; Drive appDataFolder deletion wording) and relied on its own knowledge for others (marked below).
-**Result: 41 findings: 5 Critical, 16 High, 16 Medium, 4 Low. All accepted; none rejected.**
+**Result: 41 findings: 5 Critical, 16 High, 15 Medium, 5 Low (counts corrected in round 2, G-25). All accepted; none rejected.**
 
 | ID | Sev | Problem (short) | Disposition | Where fixed |
 |---|---|---|---|---|
@@ -86,3 +86,46 @@ no OTA; Play closed test and SHA-1 traps on the critical path; separate dashboar
 
 **Timeline impact:** launch target still end of week 10, now with an explicit **week 0** of prerequisites (≈ 11 calendar weeks) and a range of 10–14 weeks.
 The "must create a company for Apple" path is outside the range.
+
+---
+
+## 2026-11-28 · Review round 2: fresh agent, full read + consistency check
+
+**Setup:** a second fresh agent read all 13 files, checked each F-xx fix, swept for contradictions and stale text, and checked requirement coverage.
+**Result: 30 findings: 0 Critical, 9 High, 13 Medium, 8 Low.** 26 of the 41 round-1 fixes held. 15 were partial or introduced a new problem.
+**Verdict given:** week 0 (admin) can start now; fix the High items before week 1. **All 30 were fixed in this round.**
+
+| ID | Sev | Problem | Fix | Where |
+|---|---|---|---|---|
+| G-01 | High | Closed test would start on an app with no dashboard/Drive; update reviews not budgeted | Re-sequenced: Views (wk 5) → Backup core (wk 6) → closed-track submit end of wk 6 → Drive (wk 7) as an update; 1–3 days per update review | 09 |
+| G-02 | High | Early App Store review in week 6 would be rejected as incomplete (2.1/4.2), hiding 5.1.1(ix) | Moved to end of week 8 with the full feature set | 09 |
+| G-03 | High | Restore row copy unimplementable as written (read-only attached in-memory DB) | Preferred: payload deserialized into an ATTACHed `:memory:` schema; fallback: JS batch copy; `query_only=ON`; added to S-01 | 05 §7, 10 |
+| G-04 | High | App start opened `finance.db` before processing the restore marker | Marker processed first | 04 §5 |
+| G-05 | High | Loan outstanding formula had the wrong sign ("plus later principal") | "minus" | 04 §4 |
+| G-06 | High | Rate-change semantics and "remaining EMIs" undefined | `on_rate_change = tenure\|emi`; remaining EMIs by re-amortisation | 04 |
+| G-07 | High | Temp file class *Complete* unreadable while locked | *CompleteUntilFirstUserAuthentication* | 05 §3 |
+| G-08 | High | iOS halves of spikes depend on S-07 | S-07 is the day-1 spike; fallback moves iOS halves + buffer to week 3 | 09, 10 |
+| G-09 | High | "Apple active in week 0" impossible for an organization waiting for D-U-N-S | Enroll as individual now, convert later (SECONDARY) | 09 |
+| G-10 | Med | Third-party loan disbursal inflated Money in | Excluded from Money in; Loans screen only; Q-03 | 04, 11 |
+| G-11 | Med | "> 0" applied to signed fields; adjustment ordering undefined | Scoped to `transactions.amount`; adjustment amount NULL; order (date, created_at, id) | 04 |
+| G-12 | Med | Repeating notification can't do EMI day 29–31 | One-shot next 2–3 for day > 28 | 04 §4 |
+| G-13 | Med | Pre-migration copy ignored WAL; no rollback procedure | Checkpoint first; rollback steps | 04 §6 |
+| G-14 | Med | Own restored backup would trigger "another phone" prompt | Drive restore records an acknowledgement | 05 §7 |
+| G-15 | Med | R-42 normal-overwrite warning missing | One-time warning per account | 05 §4 |
+| G-16 | Med | 01 clarification 4 stale vs two generations | Updated + Q-16 | 01, 11 |
+| G-17 | Med | "Delete my backup" had no algorithm/week | Algorithm in 05 §4, week 7 in 09 | 05, 09 |
+| G-18 | Med | RN `fetch` and binary bodies | `expo/fetch` / expo-file-system with an encrypted temp file; S-09 | 05 §4, 10 |
+| G-19 | Med | device.db "same key" vs "device-DB key" | Separate keys | 05 §6 |
+| G-20 | Med | Maestro can't read the sandbox | Self-test screen in a `preview` profile | 08, 10 |
+| G-21 | Med | Closed-test day-14 arithmetic / idle week | Re-computed: day 1 ≈ early wk 7, day 14 ≈ mid wk 9 | 09 |
+| G-22 | Med | Weak restore verification (> 0 rows) | Per-table counts must equal the payload's | 05 §7 |
+| G-23 | Low | Stale "scrypt not needed" | → S-04 | 02 |
+| G-24 | Low | Non-standard tags; unsourced facts | Re-tagged; new 02 §J with sources/tasks (T-DSA, T-PLAYVERIFY, T-WINDEV, T-FIN) | 02, 07 |
+| G-25 | Low | Round-1 severity counts wrong | Corrected (15 Med, 5 Low) | 12 |
+| G-26 | Low | Q-03 duplicated Q-15 | Q-03 narrowed | 04, 11 |
+| G-27 | Low | S-06 missed the trend chart | Added | 10 |
+| G-28 | Low | R-56 and R-46 size had no home | R-56 in week 6; `backup_log.size_bytes` | 09, 05 |
+| G-29 | Low | Node 22 vs node:sqlite flag; KDF tests | Node ≥ 22.13; KDF-matched tests | 08 |
+| G-30 | Low | Manual-only mode and password change unspecified | Specified | 05 §2 |
+
+Stale-text sweep items also fixed: 06 "No plaintext snapshot files" → memory-first wording; `settings` contents aligned between 04 and 05.

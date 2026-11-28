@@ -1,6 +1,6 @@
 # 05: Backup, restore, export, import
 
-Requirements: R-40…R-47, R-52. Depends on spikes **S-01** (snapshot), **S-02** (appDataFolder across clients/reinstall), **S-03** (sign-in/token),
+Requirements: R-40…R-47, R-49, R-52, R-56. Depends on spikes **S-01** (snapshot), **S-02** (appDataFolder across clients/reinstall), **S-03** (sign-in/token),
 **S-04** (KDF), **S-05** (background pipeline), **S-09** (Drive metadata behaviour). Revised after review round 1 (F-01, F-02, F-07…F-10, F-15…F-17, F-30, F-31, F-33, F-39).
 
 ## 0. Principles
@@ -42,6 +42,8 @@ offset  bytes  content (all integers little-endian)
   The algorithm and parameters live in the header, so they can be strengthened later.
 - **Derived key cached, password never stored.** When automatic backups are on, the app stores the **32-byte derived key + its salt** in secure store (class: §06 D-08),
   not the password. Each new file reuses that salt and gets a new nonce. Changing the password = new salt + new key; the next backup replaces the file.
+- **Manual-only mode (no cached key):** "Back up now" and Export ask for the password every time (G-30).
+- **After a password change**, the *previous* generation is still encrypted with the old password; Advanced restore labels it "uses your previous password".
 - **Password check-ins** (against K-01): 7 days after setup, then every 90 days, the app asks the user to type the password and verifies it by deriving the key and comparing it with the cached one (constant-time). The user can postpone.
 - **Reinstall hygiene:** iOS Keychain items can survive app uninstall. On first launch with no DB, the app **wipes all its secure-store items** before onboarding.
 
@@ -49,7 +51,7 @@ offset  bytes  content (all integers little-endian)
 
 Candidates, in order of preference:
 - **A (memory only):** `ATTACH DATABASE ':memory:' AS snap KEY ''` → `SELECT sqlcipher_export('snap')` → serialize `snap` to bytes (expo-sqlite `serializeAsync`, if it can target an attached/in-memory DB) → encrypt. Nothing is written to disk.
-- **B (temp file, hardened):** export to `cache/backup-tmp/snap.db` with `journal_mode=MEMORY`, iOS file protection *Complete*; encrypt; delete the **whole directory** (`backup-tmp/`) in `finally` and at every app start.
+- **B (temp file, hardened):** export to `cache/backup-tmp/snap.db` with `journal_mode=MEMORY`, iOS file protection *CompleteUntilFirstUserAuthentication* (a *Complete* file can't be created or read while the phone is locked, which is when background backups run, G-07); encrypt; delete the **whole directory** (`backup-tmp/`) in `finally` and at every app start.
 - **C:** expo-sqlite `backupDatabaseAsync` / `serializeAsync` on the main DB, if S-01 shows they produce plaintext from SQLCipher.
 
 Pre-backup sanity gate (F-10): `PRAGMA integrity_check` and `PRAGMA foreign_key_check` must pass. For **unattended** backups, also compare the record count with the count at
@@ -79,7 +81,13 @@ Restore offers the previous one only behind "Advanced → restore the older back
 3. Create the new file with `state=uploading`, `generation = latest+1` (multipart ≤ 5 MB, resumable above).
 4. Verify: Drive-reported `size` (and `md5Checksum` if S-09 confirms it's returned for appDataFolder files) equals the local values.
 5. Mark the new file `state=committed` (metadata-only `files.update`).
-6. Delete committed files older than *previous* (keep the newest two). Delete stale `uploading` files only if they're **older** than the newest committed file (never the only copy).
+6. Delete committed files older than *previous* (keep the newest two).
+
+**Normal overwrite warning (R-42, G-15):** when backup is first enabled for an account, and on the first "Back up now" per account: *"This replaces your Google Drive backup from <date>. Continue?"*. After that, scheduled backups overwrite silently, as WhatsApp does.
+
+**"Delete my backup from Google Drive" (R-49, G-17):** confirm → take the global lock → delete **all** `role=backup` files (committed and uploading) in appDataFolder → turn the schedule off → clear ownership acknowledgements for that account → log to `backup_log`.
+
+**Binary transfer (G-18):** upload/download must move raw bytes without base64 (React Native `fetch` handles binary bodies poorly). Use `expo/fetch` or expo-file-system's upload/download with an **encrypted** temp file; S-09 confirms at 10 MB. Delete stale `uploading` files only if they're **older** than the newest committed file (never the only copy).
 7. Any failure before step 5 leaves *latest* untouched. Retries: exponential backoff on 429/5xx, at most 3 attempts per trigger; the result goes to `backup_log`.
 
 Restore candidates = committed files (newest first). If no committed file exists but an `uploading` one does, it's offered as *"incomplete backup, may fail"* (never auto-deleted).
@@ -103,14 +111,16 @@ Settings and the dashboard show a badge right away with the reason and a one-tap
 |---|---|---|
 | Accounts, categories, transactions, loans, investments, valuations | Yes | SQLCipher DB |
 | Shared preferences: currency (+ minor-unit exponent), week start, display options | Yes | DB `settings` table |
-| **Device-local**: install_id, lock on/off + timeout, backup frequency, Wi-Fi rule, connected account, ownership acknowledgements, last-backup record count, `backup_log`, notification prefs | **No** | Separate small **device DB** (`device.db`, also SQLCipher, same key) + secure store |
+| **Device-local**: install_id, lock on/off + timeout, backup frequency, Wi-Fi rule, connected account, ownership acknowledgements, last-backup record count, `backup_log` (time, result, `size_bytes`, error), notification prefs | **No** | Separate small **device DB** (`device.db`, SQLCipher with its **own** key) + secure store |
 
 After restoring on a new phone: the lock is off (re-enable if the device supports it); backup is **not** enabled until the user answers *"Keep backing up to <account>?"* (which also caches the key);
 `backup_log` starts empty.
 
 ## 7. Restore (F-07, F-15, F-39)
 
-**Pipeline:** get the file (Drive download or document picker) → parse with limits (magic, version, header ≤ 4 KB) → ask for the password → derive the key → decrypt **in memory** (GCM tag = right password + intact file) → open the payload as an **in-memory, read-only** DB with `PRAGMA trusted_schema=OFF` → validate.
+**Pipeline:** get the file (Drive download or document picker) → parse with limits (magic, version, header ≤ 4 KB) → ask for the password → derive the key → decrypt **in memory** (GCM tag = right password + intact file) → load the payload into memory as a DB with `PRAGMA trusted_schema=OFF` and `PRAGMA query_only=ON` → validate.
+
+**Mechanism (decided in S-01, G-03):** preferred = deserialize the payload into an **ATTACHed `:memory:` schema of the keyed `finance.db.restoring` connection**, so `INSERT … SELECT` works inside one connection. Fallback = the payload in its own in-memory connection, with rows copied **in JS in batches** (e.g. 500 rows per statement) between the two connections. Neither writes plaintext to disk.
 
 **Validate, don't trust (F-15):**
 - The payload's `_migrations` table is the source of truth for its schema version; it must match the header's `schema_version`, or reject.
@@ -118,18 +128,19 @@ After restoring on a new phone: the lock is off (re-enable if the device support
 - Compare `sqlite_master` with the exact expected schema for that version (table/column list); any unknown trigger/view/table → reject.
 
 **Import by copying rows, never by trusting the file:** create a fresh `finance.db.restoring` (SQLCipher, this device's key), run **our** migrations up to the payload's version,
-copy rows table by table with our own `INSERT … SELECT` from the attached validated payload, run the remaining migrations up to current, then
+copy rows table by table with our own SQL (`INSERT … SELECT`, or the JS batch fallback), run the remaining migrations up to current, then
 `integrity_check` + `foreign_key_check`.
 
 **Swap as a persisted state machine** (`restore.json` marker in app storage: `{phase, paths}`):
 1. `prepared`: `finance.db.restoring` complete and verified.
 2. Close every connection (UI provider, hooks, background task: the global lock is held), `PRAGMA wal_checkpoint(TRUNCATE)` on the current DB.
 3. `swapping`: rename `finance.db` (+`-wal`/`-shm` if present) → `finance.db.pre-restore`; rename `finance.db.restoring` → `finance.db`.
-4. `verifying`: open the new DB, read check (counts per table > 0 where expected) → `done`: delete `.pre-restore`, delete the marker.
+4. `verifying`: open the new DB; **row counts per table must equal the validated payload's counts** (an empty backup is valid) → `done`: delete `.pre-restore`, delete the marker.
 5. **App start reads the marker:** `prepared` → discard `.restoring`; `swapping` → finish or roll back from `.pre-restore`; `verifying` → re-verify or roll back. A crash at any point leaves exactly one valid DB.
 6. Remount the DB provider (single React context re-keyed after restore; no OTA/`expo-updates` dependency).
 
 **Fresh-install restore (R-43):** onboarding → "Restore from Google Drive" (sign in → list → shows date and app version) or "Import a backup file" → pipeline above.
+A **Drive** restore records an ownership acknowledgement for that file's (`install_id`, account), so the next backup from this phone doesn't ask "backup from another phone?" about the user's own backup (G-14). A file import doesn't (the file may be anyone's).
 **Existing install:** a hard warning first: *"This replaces ALL data on this phone with the backup from <date>."*
 **Wrong password:** "Wrong password or damaged file"; nothing is changed; unlimited retries.
 

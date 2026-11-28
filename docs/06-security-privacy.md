@@ -8,7 +8,7 @@ Revised after review round 1 (F-03…F-06, F-15, F-16, F-38).
 |---|---|
 | Someone picks up the unlocked phone | App lock (biometric / device passcode) on launch and after N minutes in background (R-53) |
 | App switcher / recent-apps thumbnail shows amounts | Privacy overlay when backgrounded (iOS) and secure-window flag on Android via expo-screen-capture (R-54). **User toggle** "Block screenshots" (default on), because the Android flag also blocks the user's own screenshots; dev builds bypass it for store screenshots (S-08) |
-| Phone stolen, storage dumped (rooted / forensic) | DB encrypted with SQLCipher; key in Keychain/Keystore (D-03, D-08). No plaintext snapshot files (05 §3) |
+| Phone stolen, storage dumped (rooted / forensic) | DB encrypted with SQLCipher; key in Keychain/Keystore (D-03, D-08). Snapshots are memory-only where possible, with a hardened, always-wiped temp-dir fallback (05 §3) |
 | OS cloud backup or **device-to-device (D2D) transfer** copies app data | Android: `allowBackup=false` **and** `android:dataExtractionRules` excluding everything for both `<cloud-backup>` and `<device-transfer>`. On Android 12+, some manufacturers still do D2D transfers when only `allowBackup=false` is set (Android 12 behaviour-changes page, cited by the reviewer). Done through a config plugin; S-08 verifies the merged manifest **and** a real D2D transfer. iOS: DB encrypted; key is `…ThisDeviceOnly`, so it doesn't travel |
 | Google (or anyone with Drive access) reads the backup | Encrypted on the phone with a key derived from the user's backup password (05 §2) |
 | Backup tampered with / downgraded | AES-GCM with AAD over magic + version + header (05 §1) |

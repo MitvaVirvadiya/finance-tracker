@@ -41,5 +41,6 @@ No app code exists yet. This branch holds the requirements, research, decisions,
 | Requirements | Drafted from the owner's brief (some open questions in 11) |
 | Research | Done; unverified items converted to spikes |
 | Review round 1 (adversarial, fresh agent) | Done: 41 findings, all dispositioned in 12-review-log.md |
-| Review round 2 (fresh agent, full read) | See 12-review-log.md (pending until logged there) |
+| Review round 2 (fresh agent, full read) | Done: 30 findings (0 Critical), all fixed; see 12-review-log.md |
+| Review round 3 (fresh agent, verification) | See 12-review-log.md |
 | Code | **Not started**. Coding begins on a Mac with simulators/devices (owner's plan) |

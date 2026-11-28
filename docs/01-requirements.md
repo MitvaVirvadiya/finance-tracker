@@ -115,8 +115,8 @@ separately. The only time the app touches the network is when the user chooses t
 3. **"Loan counted in income, investment in expense, shown separately."** Implemented as *flow kinds*: totals for "money in" include
    loans received; totals for "money out" include investments (and EMIs). Every screen shows the split, so "income" in the narrow sense
    (salary etc.) is never inflated by a loan. Exact maths: 04-architecture.md §Dashboard maths. Confirmation pending: Q-03.
-4. **"Only one backup file; overwrite with a warning."** Kept. Internally the app uploads the new file first and deletes the old one
-   only after the upload is verified, so a failed upload can never destroy the last good backup (05-backup-and-restore.md).
+4. **"Only one backup file; overwrite with a warning."** Kept in the UI: the user sees one backup and is warned before replacing it. Internally Drive keeps the **latest and the previous** backup,
+   so a crash mid-upload or a bad overwrite (mass delete, bug) can never destroy the last good copy (05 §4). Owner sign-off: Q-16.
 
 ## Non-functional requirements
 
