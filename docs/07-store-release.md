@@ -22,7 +22,7 @@ The Android **SHA-1** from the EAS keystore *and* the Play App Signing SHA-1 mus
 
 ## Google Play checklist
 
-0. **Everything below except production access is needed before the first closed-track release (week 3–5)**, not at the end: a closed-track release goes through app review too, and needs the listing, privacy policy, Data safety, content rating, target audience and financial-features declaration (review F-18).
+0. **Everything below except production access is needed before the first closed-track release** (work starts in week 3; the closed-track release is submitted at the end of week 6, 09), not at the end: a closed-track release goes through app review too, and needs the listing, privacy policy, Data safety, content rating, target audience and financial-features declaration (review F-18).
 1. App created in Play Console; package name **`<app-id>`** (decided in Q-06 before the first upload in week 3; permanent).
 2. **Target API 36** (Expo SDK 58 default, VERIFIED). From late Aug 2027 expect API 37 (SECONDARY).
 3. **Internal testing** track first (no review wait), then a **closed testing** track.
@@ -46,7 +46,7 @@ The Android **SHA-1** from the EAS keystore *and* the Play App Signing SHA-1 mus
    Plan: submit as individual if Q-05 = individual; in App Review notes explain: *"Personal expense tracker. No financial services, no bank connections, no server: all data stays on device,
    optional end-to-end-encrypted backup to the user's own Google Drive."* If rejected under 5.1.1(ix): enroll/convert to an organization (needs D-U-N-S) and resubmit. Budget **+2–4 weeks if a legal entity already exists**.
    Apple's organization enrollment may not accept sole proprietorships/DBAs (reviewer's understanding, UNVERIFIED), so without a company this can mean incorporating first (weeks to months; Q-14).
-   **Detect early:** submit an early build for a *real* App Store review (manual release) in week 6 (09). TestFlight's beta review is lighter and won't reveal this. The same review also tests 3.2.1(viii) ("money management").
+   **Detect early:** submit a build for a *real* App Store review (manual release) at the end of week 8 (09), with the full feature set. TestFlight's beta review is lighter and won't reveal this. The same review also tests 3.2.1(viii) ("money management").
 5. **App Privacy** label: "Data Not Collected" (T-PRIVACY: confirm Apple's definition of "collect" on its page at submission).
 6. **Privacy manifest**: generated via app config + SDK manifests; fix any ITMS-91053 warnings EAS/App Store Connect report.
 7. **Export compliance (T-EXPORT, UNVERIFIED → resolve in week 3, before the first TestFlight upload, and set `ITSAppUsesNonExemptEncryption` in app config so builds don't stall in App Store Connect):** we use standard algorithms (AES via SQLCipher, AES-GCM, PBKDF2), so App Store Connect

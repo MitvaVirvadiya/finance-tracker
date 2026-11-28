@@ -56,9 +56,9 @@ It checked two facts on the web (Android 12 D2D behaviour; Drive appDataFolder d
 | F-16 | High | Plaintext snapshot files on flash; wipe pattern missed `-journal`/`-wal` | Fixed: memory-only snapshot preferred; hardened temp dir as fallback | 05 §3, S-01 |
 | F-17 | High | Raw password cached; never re-typed; Keychain survives reinstall | Fixed: cache derived key + salt; check-ins 7/90 days; wipe secure store on first launch | 05 §2 |
 | F-18 | High | Closed track needs listing/policy/declarations, but those were in week 9; SHA-1 circularity | Fixed: store prerequisites week 3; closed-track review buffer; S-03 re-run after first Play upload | 09, 07, 10 |
-| F-19 | High | OAuth in Testing during the closed test → 7-day token expiry breaks testers | Fixed: OAuth → production in week 5 | 09 |
-| F-20 | High | Backup (riskiest) scheduled last | Fixed: backup core week 5, Drive week 6, polish later | 09 |
-| F-21 | High | Org fallback may need incorporation (reviewer's knowledge, UNVERIFIED); 3.2.1(viii) unmitigated | Fixed: early real App Store review in week 6; Q-14 | 07, 09, 11 |
+| F-19 | High | OAuth in Testing during the closed test → 7-day token expiry breaks testers | Fixed: OAuth → production in week 5 (superseded by G-01: week 6) | 09 |
+| F-20 | High | Backup (riskiest) scheduled last | Fixed: backup core week 5, Drive week 6, polish later (superseded by G-01: views wk 5, backup core wk 6, Drive wk 7) | 09 |
+| F-21 | High | Org fallback may need incorporation (reviewer's knowledge, UNVERIFIED); 3.2.1(viii) unmitigated | Fixed: early real App Store review in week 6; Q-14 (superseded by G-02: end of week 8) | 07, 09, 11 |
 | F-22 | Med | EU DSA trader status missing (reviewer's knowledge) | Added as SECONDARY + Q-13 | 07, 11 |
 | F-23 | Med | Play personal-account identity + device verification missing (reviewer's knowledge) | Added to week 0 as SECONDARY | 07, 09 |
 | F-24 | Med | T-EXPORT in week 9 vs "before first TestFlight" | Fixed: week 3 + Info.plist key in app config | 07, 09 |
@@ -129,3 +129,25 @@ The "must create a company for Apple" path is outside the range.
 | G-30 | Low | Manual-only mode and password change unspecified | Specified | 05 §2 |
 
 Stale-text sweep items also fixed: 06 "No plaintext snapshot files" → memory-first wording; `settings` contents aligned between 04 and 05.
+
+---
+
+## 2026-11-28 · Review round 3: fresh agent, verification only
+
+**Result:** 28/30 G-fixes confirmed in place. Verdict: **week 0 READY; week 1 READY once the test-device row is added** (now done).
+Items found and fixed in this round (H-xx):
+
+| ID | Sev | Problem | Fix |
+|---|---|---|---|
+| H-01 | Med | G-10 leftover: 04 still said third-party loans "still show under Loans received" | Loans screen only |
+| H-02 | High | G-02 fixed only in 09; 07 and 10 K-03 still said "week 6" | Both now "end of week 8, full feature set" |
+| H-03 | Low | G-18 paragraph broke the numbered upload list in 05 §4 (and had split step 6) | Moved after step 7; step 6 sentence restored |
+| H-04 | Med | 07 Play item 0 said closed track in "week 3–5" | "work starts week 3; submitted end of week 6" |
+| H-05 | Low | F-19/20/21 history could mislead | Marked "superseded by G-01/G-02" |
+| H-06 | Low | README: "coding begins on a Mac"; wrong R-12 example; ID list incomplete | Fixed (week 1 on Windows; R-42; N/T/P/F/G/H IDs listed) |
+| H-07 | Low | Tags mismatched 02 §J (bank practice; update review time) | UNVERIFIED in 04 and 09; first closed-track review up to ~7 days noted |
+| H-08 | **High** | **Test devices not in week 0**, but S-04/05/07/08 need them from day 1 | Week-0 row: low-end Android, iPhone, second Android for D2D; T-DSA named |
+| H-09 | Med | S-07 failure overloads week 3; T-WINDEV unscheduled | Stated: weeks 3+ shift ≤ 1 week (inside range); T-WINDEV on day 1 |
+| H-10 | Med | `schema_version` undefined in 04 | = highest applied `NNN` in `_migrations` |
+
+All replacements were applied by a script that asserts every target text exists (0 failures). Plan status: **ready for week 0**.

@@ -81,14 +81,15 @@ Restore offers the previous one only behind "Advanced → restore the older back
 3. Create the new file with `state=uploading`, `generation = latest+1` (multipart ≤ 5 MB, resumable above).
 4. Verify: Drive-reported `size` (and `md5Checksum` if S-09 confirms it's returned for appDataFolder files) equals the local values.
 5. Mark the new file `state=committed` (metadata-only `files.update`).
-6. Delete committed files older than *previous* (keep the newest two).
+6. Delete committed files older than *previous* (keep the newest two). Delete stale `uploading` files only if they're **older** than the newest committed file (never the only copy).
+7. Any failure before step 5 leaves *latest* untouched. Retries: exponential backoff on 429/5xx, at most 3 attempts per trigger; the result goes to `backup_log`.
+
 
 **Normal overwrite warning (R-42, G-15):** when backup is first enabled for an account, and on the first "Back up now" per account: *"This replaces your Google Drive backup from <date>. Continue?"*. After that, scheduled backups overwrite silently, as WhatsApp does.
 
 **"Delete my backup from Google Drive" (R-49, G-17):** confirm → take the global lock → delete **all** `role=backup` files (committed and uploading) in appDataFolder → turn the schedule off → clear ownership acknowledgements for that account → log to `backup_log`.
 
-**Binary transfer (G-18):** upload/download must move raw bytes without base64 (React Native `fetch` handles binary bodies poorly). Use `expo/fetch` or expo-file-system's upload/download with an **encrypted** temp file; S-09 confirms at 10 MB. Delete stale `uploading` files only if they're **older** than the newest committed file (never the only copy).
-7. Any failure before step 5 leaves *latest* untouched. Retries: exponential backoff on 429/5xx, at most 3 attempts per trigger; the result goes to `backup_log`.
+**Binary transfer (G-18):** upload/download must move raw bytes without base64 (React Native `fetch` handles binary bodies poorly). Use `expo/fetch` or expo-file-system's upload/download with an **encrypted** temp file; S-09 confirms at 10 MB.
 
 Restore candidates = committed files (newest first). If no committed file exists but an `uploading` one does, it's offered as *"incomplete backup, may fail"* (never auto-deleted).
 

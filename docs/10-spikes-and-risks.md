@@ -23,7 +23,7 @@ Each result (pass/fail, numbers, logs) goes into 12-review-log.md, and 02-resear
 |---|---|---|---|---|
 | K-01 | User forgets the backup password | Medium | High | Generated passphrase option, check-ins at 7 days / 90 days (05 §2), warnings |
 | K-02 | Can't keep **12 Android testers engaged for 14 days** | Medium | Play launch slips | Recruit from week 2; reminders to testers; collect feedback for the production application |
-| K-03 | Apple rejects an individual account under 5.1.1(ix) / 3.2.1(viii) | Medium | +2–4 weeks if a legal entity exists; much more if one must be created | Early real App Store review in week 6; Q-05/Q-14 decided in week 0 |
+| K-03 | Apple rejects an individual account under 5.1.1(ix) / 3.2.1(viii) | Medium | +2–4 weeks if a legal entity exists; much more if one must be created | Early real App Store review at the end of week 8; Q-05/Q-14 decided in week 0 |
 | K-04 | Cross-platform Drive restore impossible (S-02) | Low–Med | Feature gap | Export → Import path |
 | K-05 | Free google-signin module (deprecated Android SDK) breaks | Medium (multi-year) | Drive backup breaks | Drive layer behind an interface; Universal as the fallback |
 | K-06 | iOS background backups rarely run | High | Stale backups | Open/resume trigger, immediate health badge, honest copy |

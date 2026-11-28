@@ -8,7 +8,7 @@ Revised after review round 1 (F-18…F-26) and round 2 (G-01, G-02, G-08, G-09, 
 - Calendar weeks of 5 working days. The bottlenecks are **store gates, device testing and owner availability**, not typing speed.
 - **Mac:** needed by week 3. Before that: Android emulator, a physical Android phone and (if S-07 passes) a physical iPhone via EAS.
 - **EAS Starter ($19/month) from week 1** (the free tier's 15+15 builds and low-priority queue would run out around week 3–4). Android builds can also run locally.
-- Every closed-track **update** goes through Play review: budget **1–3 days** per update (SECONDARY estimate; observe the real number on the first one).
+- Every closed-track **update** goes through Play review: budget **1–3 days** per update (UNVERIFIED estimate; observe the real number on the first one). The **first** closed-track review of a new app may take **up to ~7 days**; that slip is absorbed by the week 10–14 range.
 
 ## Week 0: prerequisites (before week 1)
 
@@ -19,13 +19,15 @@ Revised after review round 1 (F-18…F-26) and round 2 (G-01, G-02, G-08, G-09, 
 | Google Play Console account + identity verification (+ device verification, UNVERIFIED) | Owner | Lead time of days |
 | Domain; Google Cloud project; OAuth consent screen (External, `drive.appdata`) | Owner + Claude | S-02/S-03 |
 | App name + **`<app-id>`** (Q-06) | Owner | Permanent after the first upload in week 3 |
+| **Get test devices:** 1 low-end Android (2–3 GB RAM), 1 iPhone (iOS 16.4+), a second Android phone for the real D2D test | Owner | S-04, S-05, S-07, S-08 can't run without them |
+| T-DSA: EU trader status decision (Q-13); T-PLAYVERIFY during Play sign-up | Owner | Needed before any store listing |
 | Remaining open questions (11) | Owner | Defaults apply otherwise |
 
 ## Phases
 
 | Phase | When | Deliverable (each ends with a device demo + a review-log entry) |
 |---|---|---|
-| **1 · Scaffold + spikes** | Weeks 1–2 | **S-07 first (day 1)**, then S-01…S-09. Expo SDK 58 app (TS strict, lint, Jest on Node ≥ 22.13, CI). Re-plan buffer at the end of week 2. **If S-07 fails** (no iPhone without a Mac), the iOS halves of S-02/S-03/S-04/S-05/S-08 move to week 3, and so does the buffer |
+| **1 · Scaffold + spikes** | Weeks 1–2 | **S-07 first (day 1)**, then S-01…S-09. Expo SDK 58 app (TS strict, lint, Jest on Node ≥ 22.13, CI). Re-plan buffer at the end of week 2. T-WINDEV (Android emulator + Maestro on Windows) on day 1. **If S-07 fails** (no iPhone without a Mac), the iOS halves of S-02/S-03/S-04/S-05/S-08 and the buffer move to week 3; since week 3 is already full, weeks 3+ shift by up to 1 week (inside the 10–14 range) |
 | **2 · Foundation + store prerequisites** | Week 3 | Encrypted `finance.db` + `device.db` (separate keys), key handling (06), startup order (04 §5), PRAGMAs, migration runner (04 §6), Db interface + node:sqlite tests, theme, navigation, app lock. **Store prerequisites:** privacy-policy site, minimal listing, Data safety, content rating, target audience, financial-features declaration, T-EXPORT + `ITSAppUsesNonExemptEncryption`. **First Play internal upload** → Play App Signing SHA-1 → OAuth client → **S-03 re-run**. TestFlight internal |
 | **3 · Core ledger** | Week 4 | Accounts (opening balance, archive), categories + subcategories, all kinds incl. refund/transfer/adjustment (field matrix), search, balances |
 | **4 · Views** | Week 5 | Monthly dashboard (default), weekly, daily, category drill-down, all three charts (R-37), month switcher, week start, perf at 10k records |

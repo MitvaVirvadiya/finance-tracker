@@ -28,8 +28,9 @@ No app code exists yet. This branch holds the requirements, research, decisions,
   - `SECONDARY`: from a third-party article or forum, **or** an official page seen only as a search snippet / tool summary; plausible but not authoritative.
   - `UNVERIFIED`: not confirmed. Must become a spike (S-xx) or a task before anything depends on it.
 - Never turn an `UNVERIFIED` fact into a decision without first resolving its spike.
-- IDs are stable: requirements `R-xx`, decisions `D-xx`, spikes `S-xx`, risks `K-xx`, open questions `Q-xx`.
-  Reference them in commits and code comments (e.g. `// R-12: overwrite warning`).
+- IDs are stable: requirements `R-xx`, non-functional `N-xx`, decisions `D-xx`, spikes `S-xx`, risks `K-xx`, open questions `Q-xx`, tasks `T-XXX`,
+  prototype lessons `P-x`, review findings `F-xx` (round 1), `G-xx` (round 2), `H-xx` (round 3).
+  Reference them in commits and code comments (e.g. `// R-42: overwrite warning`).
 - When you change a decision, update the doc **and** add an entry to `12-review-log.md`.
 - Facts were checked on **2026-11-28**. Store policies change yearly (each August for Play's target API level).
   Re-check `07-store-release.md` before every release.
@@ -42,5 +43,5 @@ No app code exists yet. This branch holds the requirements, research, decisions,
 | Research | Done; unverified items converted to spikes |
 | Review round 1 (adversarial, fresh agent) | Done: 41 findings, all dispositioned in 12-review-log.md |
 | Review round 2 (fresh agent, full read) | Done: 30 findings (0 Critical), all fixed; see 12-review-log.md |
-| Review round 3 (fresh agent, verification) | See 12-review-log.md |
-| Code | **Not started**. Coding begins on a Mac with simulators/devices (owner's plan) |
+| Review round 3 (fresh agent, verification) | Done: READY for week 0; 10 follow-ups (H-01…H-10) fixed |
+| Code | **Not started**. Coding begins in week 1 on Windows + Android emulator (+ iPhone via EAS if S-07 passes); Mac needed by week 3 (09) |

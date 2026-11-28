@@ -141,11 +141,11 @@ Q-15 asks the owner to confirm the withdrawals/gains lines; Q-03 covers loan pay
 - **Schedule** = reducing-balance amortization using the rate in effect per period (`loan_rates`); `EMI = P·r·(1+r)^n / ((1+r)^n − 1)`, `r = rate/12`. The user can override the EMI (banks round differently).
 - Each payment stores **`principal_part` / `interest_part` / `payment_type`**, pre-filled from the schedule and editable (prepayments: all principal; fees: neither).
 - **Outstanding** = principal − Σ principal_part, or the latest `loan_outstanding_adjustments` value **minus** principal parts paid after it (the bank statement wins).
-- **Rate change:** `on_rate_change = tenure` (default; typical Indian bank practice, SECONDARY) keeps the EMI and re-computes the remaining tenure; `emi` keeps the tenure and re-computes the EMI.
+- **Rate change:** `on_rate_change = tenure` (default; typical Indian bank practice, UNVERIFIED, see 02 §J) keeps the EMI and re-computes the remaining tenure; `emi` keeps the tenure and re-computes the EMI.
 - **Remaining EMIs** = number of schedule rows left after re-amortising the current outstanding at the current rate and EMI (stays right after prepayments and rate changes).
 - **Installments** are matched to scheduled due dates (the first unmatched due date = **next due**). **EMIs paid** = matched `emi` payments; prepayments/fees are listed separately.
 - `emi_day` 1–31, clamped to the last day of short months.
-- **Third-party disbursal** (car/home loan paid to the dealer/builder): `loans.disbursed_to = third_party`, and `loan_in` has no account (no balance effect). Optionally an asset note. It still shows under Loans received.
+- **Third-party disbursal** (car/home loan paid to the dealer/builder): `loans.disbursed_to = third_party`, and `loan_in` has no account (no balance effect). Optionally an asset note. It appears on the Loans screen only, not in Loans received or Money in.
 - Reminders: for `emi_day` ≤ 28, **one repeating monthly notification per loan**; for `emi_day` 29–31 (calendar repeats would skip short months), schedule the **next 2–3 one-shot notifications** and re-schedule on app open and after each payment. Both stay far below iOS's 64 pending-notification limit. Text has no amounts by default. Android 13+ asks for notification permission at the moment the first reminder is enabled (S-08 checks the merged manifest for exact-alarm permissions).
 
 ### Investments (F-13)
@@ -166,6 +166,7 @@ Q-15 asks the owner to confirm the withdrawals/gains lines; Q-03 covers loan pay
 ## 6. Migrations (F-14)
 
 - Numbered `NNN_name.sql`, recorded in `_migrations`. Each migration is one transaction.
+- **schema_version** = the highest applied `NNN` in `_migrations` (this is what 05 §7 compares with the backup header).
 - **Before running any pending migration**: `PRAGMA wal_checkpoint(TRUNCATE)`, then copy `finance.db` (still encrypted) to `finance.db.pre-migrate` (or `sqlcipher_export` into it; S-01 decides); keep it until the next successful launch.
 - **If a migration fails**: close the DB, restore `finance.db.pre-migrate` over `finance.db` (removing `-wal`/`-shm`), show an error with "export diagnostics", and never open the app on a half-migrated DB.
 - Table-rebuild migrations (SQLite can't ALTER most constraints): runner sets `PRAGMA foreign_keys=OFF` **outside** the transaction, runs the migration transaction, runs `PRAGMA foreign_key_check` (must be empty), then `foreign_keys=ON`.
