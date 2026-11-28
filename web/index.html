@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Finance Sheet</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <!-- Login -->
+  <main id="login-view" class="card login" hidden>
+    <h1>Finance Sheet</h1>
+    <form id="login-form">
+      <label>Email <input name="email" type="email" value="admin@example.com" required /></label>
+      <label>Password <input name="password" type="password" required autocomplete="current-password" /></label>
+      <button type="submit">Sign in</button>
+      <p class="error" id="login-error" role="alert"></p>
+    </form>
+  </main>
+
+  <!-- App -->
+  <div id="app-view" hidden>
+    <header class="topbar">
+      <h1>Finance Sheet</h1>
+      <span class="muted" id="who"></span>
+      <button class="ghost" id="logout">Sign out</button>
+    </header>
+
+    <section class="tiles" aria-label="This month">
+      <div class="tile"><span class="muted">Income this month</span><strong id="t-income">–</strong></div>
+      <div class="tile"><span class="muted">Spending this month</span><strong id="t-spending">–</strong></div>
+      <div class="tile"><span class="muted">Net this month</span><strong id="t-net">–</strong></div>
+    </section>
+
+    <section class="charts">
+      <figure class="card">
+        <figcaption>Spending by category (all time)</figcaption>
+        <div class="chart-box"><canvas id="chart-category" role="img" aria-label="Spending by category"></canvas></div>
+        <details><summary class="muted">Table view</summary><table class="mini" id="table-category"></table></details>
+      </figure>
+      <figure class="card">
+        <figcaption>Income vs. spending by month</figcaption>
+        <div class="chart-box"><canvas id="chart-month" role="img" aria-label="Income and spending by month"></canvas></div>
+        <details><summary class="muted">Table view</summary><table class="mini" id="table-month"></table></details>
+      </figure>
+    </section>
+
+    <section class="card">
+      <div class="sheet-head">
+        <h2>Transactions</h2>
+        <span class="muted">Edit any cell, changes save on blur. Negative = spending. Category “Auto” re-runs the categorizer.</span>
+        <span class="status" id="status" role="status"></span>
+      </div>
+      <div class="sheet-wrap">
+        <table class="sheet">
+          <thead>
+            <tr><th>Date</th><th>Description</th><th class="num">Amount</th><th>Category</th><th></th></tr>
+          </thead>
+          <tbody>
+            <tr class="new-row">
+              <td><input id="new-date" type="date" /></td>
+              <td><input id="new-desc" placeholder="e.g. Starbucks, Uber, Payroll…" /></td>
+              <td><input id="new-amount" type="number" step="0.01" placeholder="-12.50" class="num" /></td>
+              <td><select id="new-category"></select></td>
+              <td><button id="add">Add</button></td>
+            </tr>
+          </tbody>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</body>
+</html>

@@ -1,0 +1,3 @@
+# Force LF in the repo and working tree: shell scripts, Dockerfiles and YAML break with CRLF.
+* text=auto eol=lf
+*.png binary

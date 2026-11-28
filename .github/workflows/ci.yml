@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Least privilege by default; the image job asks for packages:write only for itself.
+permissions:
+  contents: read
+
+# A newer push to the same branch cancels the older, now-pointless run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 1) Fast feedback: no Docker, no database. Uses the in-memory fakes.
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test -- --ci
+      - run: npm run build
+
+  # 2) The real thing: full compose stack (MSSQL, Redis, API, Nginx) + curl smoke test through Nginx.
+  e2e:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Create .env for CI (throwaway secrets)
+        run: |
+          cat > .env <<EOF
+          MSSQL_SA_PASSWORD=Ci_${{ github.run_id }}_Passw0rd!
+          JWT_SECRET=$(openssl rand -base64 48 | tr -d '\n')
+          ADMIN_EMAIL=admin@example.com
+          ADMIN_PASSWORD=ci-admin-password
+          NGINX_PORT=8080
+          EOF
+      - name: Start stack and wait for every healthcheck
+        run: docker compose up -d --build --wait --wait-timeout 300
+      - name: Smoke test
+        run: bash scripts/smoke.sh # via bash: a repo committed from Windows may lack the +x bit
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Tear down
+        if: always()
+        run: docker compose down -v
+
+  # 3) Build the image on every run (proves the Dockerfile works); push to GHCR only for main.
+  image:
+    needs: [test, e2e]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }} # built-in; no secret to create
+
+      # Produces lowercase tags (GHCR rejects uppercase): :sha-abc1234 and :latest on main.
+      - name: Image metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}-api
+          tags: |
+            type=sha
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build (and push on main)
+        uses: docker/build-push-action@v7
+        with:
+          context: ./api
+          push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # Reuse layers across CI runs via the GitHub Actions cache.
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
